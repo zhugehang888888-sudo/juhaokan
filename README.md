@@ -10,7 +10,7 @@
 
 ## 下载
 
-- **直接安装**：[juhaokan-1.8.9-clean.apk](../../releases/download/v1.8.9/juhaokan-1.8.9-clean.apk)
+- **直接安装**：[juhaokan-1.8.11-clean.apk](../../releases/download/v1.8.11/juhaokan-1.8.11-clean.apk)
 - 历史版本与更新说明：[Releases](../../releases)
 
 ![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png)
@@ -18,6 +18,7 @@
 ## 功能
 
 - **服务端对接**：兼容 **MoonTV / MoonTVPlus** 及同套 API 的自建服务端，支持登录、搜索、详情、豆瓣推荐、收藏与播放进度同步
+- **精简版兼容**：服务端缺少推荐 / 每日放送接口时自动回退到基础榜单与网页版同源分类接口，剧集、综艺照常显示，无需手动切换
 - **影视浏览**：电影 / 剧集 / 动漫 / 综艺分类、筛选、豆瓣推荐、每日放送
 - **搜索**：片名搜索 + 拼音首字母搜索（如 `xyj` → 西游记），内置词库兜底，无结果提示友好
 - **详情与播放**：多源切换、选集、自动记忆播放进度、跳过片头片尾、去广告、0.1–8 倍速

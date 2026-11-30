@@ -1286,7 +1286,10 @@ public class MainActivity extends Activity {
             return "还没有收藏";
         }
         if (tab == TAB_ANIME) {
-            return "今天没有放送内容，换个星期看看";
+            if ("每日放送".equals(primary)) {
+                return "今天没有放送内容，换个星期看看";
+            }
+            return "暂无内容，换个筛选条件试试";
         }
         return "暂无内容，换个筛选条件试试";
     }

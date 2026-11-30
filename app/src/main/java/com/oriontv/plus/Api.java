@@ -243,7 +243,7 @@ public class Api {
     }
 
     public void douban(String type, String tag, int start, final Cb<List<VideoItem>> cb) {
-        String path = "/api/douban?type=" + enc(type) + "&tag=" + enc(tag)
+        String path = "/api/douban?type=" + enc(fallbackType(type)) + "&tag=" + enc(fallbackTag(tag))
                 + "&pageSize=25&pageStart=" + start;
         authed(path, "GET", null, new RawCb() {
             @Override
@@ -276,6 +276,42 @@ public class Api {
         authed(path, "GET", null, new RawCb() {
             @Override
             public void done(String body, String err) {
+                if (err == null) {
+                    postUi(cb, parseSimpleList(body), null);
+                    return;
+                }
+                // 精简版服务端没有 /api/douban/recommends，回退到网页版同源接口
+                if (err.contains("404") || err.contains("400")) {
+                    fallbackList(kind, category, format, sort, start, cb);
+                    return;
+                }
+                postUi(cb, null, err);
+            }
+        }, false);
+    }
+
+    /**
+     * 精简版服务端兼容：剧集/综艺改用网页版同源的 /api/douban/categories，
+     * 电影沿用 /api/douban 榜单，暂无数据的分类给出搜索提示。
+     */
+    private void fallbackList(String kind, String category, String format, String sort, int start,
+                              final Cb<List<VideoItem>> cb) {
+        String f = format == null ? "" : format;
+        String c = category == null ? "" : category;
+        if (c.contains("动画")) {
+            postUi(cb, new ArrayList<VideoItem>(), "该服务端未提供动漫榜单，请使用搜索查找");
+            return;
+        }
+        if ("tv".equals(fallbackType(kind))) {
+            categories(f.contains("综艺") ? "show" : "tv", start, cb);
+            return;
+        }
+        String tag = "S".equalsIgnoreCase(sort) ? "top" : "hot";
+        String path = "/api/douban?type=movie&tag=" + tag
+                + "&pageSize=25&pageStart=" + start;
+        authed(path, "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
                 if (err != null) {
                     postUi(cb, null, err);
                     return;
@@ -285,12 +321,56 @@ public class Api {
         }, false);
     }
 
+    /** 网页版「剧集/综艺」列表接口：category 取 tv 或 show */
+    private void categories(String category, int start, final Cb<List<VideoItem>> cb) {
+        String path = "/api/douban/categories?kind=tv&category=" + enc(category)
+                + "&type=" + enc(category) + "&limit=25&start=" + start;
+        authed(path, "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
+                if (err != null) {
+                    postUi(cb, null, err);
+                    return;
+                }
+                List<VideoItem> list = parseSimpleList(body);
+                if (list.isEmpty()) {
+                    postUi(cb, new ArrayList<VideoItem>(), "该服务端未提供此类内容，请使用搜索");
+                    return;
+                }
+                postUi(cb, list, null);
+            }
+        }, false);
+    }
+
+    private static String fallbackType(String kind) {
+        return kind != null && kind.toLowerCase().contains("tv") ? "tv" : "movie";
+    }
+
+    private static String fallbackTag(String tag) {
+        String t = tag == null ? "" : tag;
+        if (t.contains("最新")) {
+            return "new";
+        }
+        if (t.contains("高分") || t.contains("评分")) {
+            return "top";
+        }
+        if (t.contains("冷门") || t.contains("经典")) {
+            return "classic";
+        }
+        return "hot";
+    }
+
     /** Bangumi 每日放送（按星期取值 Mon..Sun） */
     public void bangumiCalendar(String weekdayEn, final Cb<List<VideoItem>> cb) {
         authed("/api/bangumi/calendar", "GET", null, new RawCb() {
             @Override
             public void done(String body, String err) {
                 if (err != null) {
+                    // 精简版服务端没有每日放送接口，返回空列表而不是报错
+                    if (err.contains("404")) {
+                        postUi(cb, new ArrayList<VideoItem>(), null);
+                        return;
+                    }
                     postUi(cb, null, err);
                     return;
                 }
