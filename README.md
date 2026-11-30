@@ -13,7 +13,7 @@
 - **直接安装**：[juhaokan-1.8.9-clean.apk](../../releases/download/v1.8.9/juhaokan-1.8.9-clean.apk)
 - 历史版本与更新说明：[Releases](../../releases)
 
-![首页](docs/screenshots/02-home.png)
+![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home.png)
 
 ## 功能
 
@@ -31,17 +31,28 @@
 
 | 手机 · 首页 | 手机 · 搜索（拼音首字母） | 手机 · 详情与测速 |
 | --- | --- | --- |
-| ![](docs/screenshots/02-home.png) | ![](docs/screenshots/04-search.png) | ![](docs/screenshots/05-detail.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/04-search.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/05-detail.png) |
 
 | 手机 · 收藏与同步 | 手机 · 登录 | 手机 · 设置 |
 | --- | --- | --- |
-| ![](docs/screenshots/06-favorites.png) | ![](docs/screenshots/01-login.png) | ![](docs/screenshots/07-settings.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/06-favorites.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/01-login.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/07-settings.png) |
 
 | 电视 · 横屏首页 | 电视 · 横屏搜索 |
 | --- | --- |
-| ![](docs/screenshots/08-tv-home.png) | ![](docs/screenshots/09-tv-search.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/08-tv-home.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/09-tv-search.png) |
+
+| 手机 · 长集数名自动换行 | 电视 · 长集数名自动换行 |
+| --- | --- |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/10-episodes-phone.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/11-episodes-tv.png) |
 
 > 截图中的海报与平台名称已做遮挡处理。
+
+## 使用提示（电视 / 遥控器）
+
+- **选集**：详情页用方向键下移到「选集」区域，方向键选择集数，按 OK 播放；综艺等长名称会自动换行完整显示，不会截断
+- **焦点样式**：聚焦的集数为绿底深色字，当前播放集为绿字，遥控器下也能看清文字
+- **翻页**：选集较多时继续按方向键即可滚动，无需鼠标
+- **鼠标 / 触屏**：点击卡片进入详情，点击集数直接播放
 
 ## 技术栈
 
@@ -110,8 +121,8 @@ gradlew.bat assembleRelease
 
 <table>
   <tr>
-    <td align="center"><img src="docs/donate/wechat.jpg" width="230" alt="微信赞助"><br>微信</td>
-    <td align="center"><img src="docs/donate/alipay.jpg" width="230" alt="支付宝赞助"><br>支付宝</td>
+    <td align="center"><img src="https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/donate/wechat.jpg" width="230" alt="微信赞助"><br>微信</td>
+    <td align="center"><img src="https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/donate/alipay.jpg" width="230" alt="支付宝赞助"><br>支付宝</td>
   </tr>
 </table>
 
