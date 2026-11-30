@@ -1,4 +1,4 @@
-﻿# 剧好看 · Juhaokan
+# 剧好看 · Juhaokan
 
 <img src="docs/icon.png" width="88" align="right" alt="icon">
 
@@ -13,7 +13,7 @@
 - **直接安装**：[juhaokan-1.8.9-clean.apk](../../releases/download/v1.8.9/juhaokan-1.8.9-clean.apk)
 - 历史版本与更新说明：[Releases](../../releases)
 
-![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home.png)
+![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png)
 
 ## 功能
 
@@ -29,9 +29,9 @@
 
 ## 截图
 
-| 手机 · 首页 | 手机 · 搜索（拼音首字母） | 手机 · 详情与测速 |
+| 首页（未配置服务器） | 手机 · 搜索（拼音首字母） | 手机 · 详情与测速 |
 | --- | --- | --- |
-| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/04-search.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/05-detail.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/04-search.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/05-detail.png) |
 
 | 手机 · 收藏与同步 | 手机 · 登录 | 手机 · 设置 |
 | --- | --- | --- |
