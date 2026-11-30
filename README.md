@@ -45,7 +45,7 @@
 | --- | --- |
 | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/10-episodes-phone.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/11-episodes-tv.png) |
 
-> 截图中的海报与平台名称已做遮挡处理。
+> 截图中的海报、平台名称与节目名称均已做打码处理。
 
 ## 使用提示（电视 / 遥控器）
 
