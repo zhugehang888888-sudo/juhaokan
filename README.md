@@ -1,4 +1,4 @@
-# 剧好看 · Juhaokan
+﻿# 剧好看 · Juhaokan
 
 <img src="docs/icon.png" width="88" align="right" alt="icon">
 
@@ -43,7 +43,7 @@
 
 | 手机 · 长集数名自动换行 | 电视 · 长集数名自动换行 |
 | --- | --- |
-| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/10-episodes-phone.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/11-episodes-tv.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/10-episodes-phone-v2.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/11-episodes-tv-v2.png) |
 
 > 截图中的海报、平台名称与节目名称均已做打码处理。
 
@@ -135,3 +135,4 @@ gradlew.bat assembleRelease
 ## License
 
 [MIT](LICENSE)
+
