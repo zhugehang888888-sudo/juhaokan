@@ -1,5 +1,6 @@
 package com.oriontv.plus;
 
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,6 +22,15 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.VH> {
     private final Listener listener;
     private int selected = 0;
 
+    /** 焦点态：绿底配深色字；已选态：深底配绿字；普通态：白字 */
+    private static final ColorStateList TEXT_COLORS = new ColorStateList(
+            new int[][]{
+                    new int[]{android.R.attr.state_focused},
+                    new int[]{android.R.attr.state_selected},
+                    new int[]{}
+            },
+            new int[]{0xFF04170B, 0xFF22C55E, 0xFFF2F6F9});
+
     public EpisodeAdapter(Listener listener) {
         this.listener = listener;
     }
@@ -38,6 +48,17 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.VH> {
         return index >= 0 && index < items.size() ? items.get(index) : "";
     }
 
+    /** 最长名称字数，用于按名称长度自适应列数，避免长剧集名被截断 */
+    public int maxLabelLength() {
+        int max = 0;
+        for (String s : items) {
+            if (s != null) {
+                max = Math.max(max, s.length());
+            }
+        }
+        return max;
+    }
+
     @NonNull
     @Override
     public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -48,8 +69,9 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.VH> {
     @Override
     public void onBindViewHolder(@NonNull VH h, final int position) {
         String label = items.get(position);
-        h.text.setText(label.length() > 6 ? label.substring(0, 6) : label);
-        h.text.setTextColor(position == selected ? 0xFF22C55E : 0xFFF2F6F9);
+        h.text.setText(label == null ? "" : label);
+        h.text.setSelected(position == selected);
+        h.text.setTextColor(TEXT_COLORS);
         h.text.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

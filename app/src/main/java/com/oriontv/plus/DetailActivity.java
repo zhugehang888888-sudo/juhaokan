@@ -250,7 +250,10 @@ public class DetailActivity extends Activity {
         }
         float density = getResources().getDisplayMetrics().density;
         int wDp = (int) (episodeRv.getWidth() / density);
-        int cols = Math.max(3, Math.min(8, wDp / 82));
+        int maxLen = episodeAdapter == null ? 0 : episodeAdapter.maxLabelLength();
+        // 综艺等长名称：每个汉字约 13dp，按“两行内放得下最长名称”反推列数
+        int needDp = Math.max(82, (int) Math.ceil(13f * maxLen / 2f) + 26);
+        int cols = Math.max(2, Math.min(8, wDp / Math.max(1, needDp)));
         RecyclerView.LayoutManager lm = episodeRv.getLayoutManager();
         if (lm instanceof GridLayoutManager) {
             GridLayoutManager glm = (GridLayoutManager) lm;
@@ -258,17 +261,34 @@ public class DetailActivity extends Activity {
                 glm.setSpanCount(cols);
             }
         }
-        updateEpisodeHeight(cols);
+        updateEpisodeHeight(cols, maxLen);
+    }
+
+    /** 名称需要的行数：短名称 1 行，长名称最多换到 3 行 */
+    private int episodeLines(int maxLen) {
+        if (maxLen <= 7) {
+            return 1;
+        }
+        return maxLen <= 20 ? 2 : 3;
     }
 
     /** 选集网格在 ScrollView 内必须给足高度，否则只能滚到可视区域（31 集看不到底部） */
-    private void updateEpisodeHeight(int cols) {
+    private void updateEpisodeHeight(int cols, int maxLen) {
         if (episodeRv == null || !episodeGridAutoHeight) {
             return;
         }
         int count = episodeAdapter == null ? 0 : episodeAdapter.getItemCount();
         int rows = count <= 0 ? 0 : (count + cols - 1) / cols;
-        int h = rows * Ui.dp(this, 52);
+        int rowH;
+        int lines = episodeLines(maxLen);
+        if (lines <= 1) {
+            rowH = 54;
+        } else if (lines == 2) {
+            rowH = 62;
+        } else {
+            rowH = 80;
+        }
+        int h = rows * Ui.dp(this, rowH);
         android.view.ViewGroup.LayoutParams lp = episodeRv.getLayoutParams();
         if (lp != null && lp.height != h) {
             lp.height = h;
@@ -289,7 +309,7 @@ public class DetailActivity extends Activity {
         if (lm instanceof GridLayoutManager) {
             cols = ((GridLayoutManager) lm).getSpanCount();
         }
-        updateEpisodeHeight(cols);
+        updateEpisodeHeight(cols, episodeAdapter.maxLabelLength());
     }
 
     @Override
@@ -481,7 +501,8 @@ public class DetailActivity extends Activity {
         }
         selectedEpisode = 0;
         episodeAdapter.setItems(labels, 0);
-        updateEpisodeHeight();
+        // 名称长度变化会影响列数与行高：重新计算一次
+        applyEpisodeSpans();
         TextView label = findViewById(R.id.episodeLabel);
         label.setText(current != null && current.episodes.size() > 1 ? "选集（" + current.episodes.size() + "）" : "正片");
     }

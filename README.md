@@ -10,7 +10,7 @@
 
 ## 下载
 
-- **直接安装（无品牌版，不含任何品牌信息）**：[juhaokan-1.8.8-clean.apk](../../releases/download/v1.8.8/juhaokan-1.8.8-clean.apk)
+- **直接安装**：[juhaokan-1.8.9-clean.apk](../../releases/download/v1.8.9/juhaokan-1.8.9-clean.apk)
 - 历史版本与更新说明：[Releases](../../releases)
 
 ![首页](docs/screenshots/02-home.png)

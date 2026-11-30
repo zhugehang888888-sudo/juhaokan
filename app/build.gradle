@@ -10,8 +10,8 @@ android {
         applicationId "com.juhaokan.yingshi"
         minSdk 23
         targetSdk 34
-        versionCode 56
-        versionName "1.8.8"
+        versionCode 57
+        versionName "1.8.9"
         resConfigs "zh", "en"
 
         // 服务端相关配置：开源版全部留空，由用户在登录页手动填写。
