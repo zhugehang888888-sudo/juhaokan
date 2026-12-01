@@ -164,7 +164,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:letterSpacing="0.1"
-                        android:text="剧好看 · 开源版"
+                        android:text="@string/brand_line"
                         android:textColor="@color/accent"
                         android:textSize="12sp" />
 
@@ -174,7 +174,7 @@
                         android:layout_marginTop="5dp"
                         android:gravity="center"
                         android:letterSpacing="0.05"
-                        android:text="MIT License · 仅供学习交流"
+                        android:text="@string/brand_copyright"
                         android:textColor="@color/text2"
                         android:textSize="10sp" />
                 </LinearLayout>

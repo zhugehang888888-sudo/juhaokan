@@ -24,7 +24,7 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 /**
- * TV PLUS (MoonTV/MoonTVPlus 兼容) 服务端接口封装。
+ * TV PLUS (LibreTV/MoonTV 兼容) 服务端接口封装。
  */
 public class Api {
 
@@ -183,6 +183,15 @@ public class Api {
                     return;
                 }
                 if (!response.isSuccessful()) {
+                    // 精简版服务端转发豆瓣时偶发 5xx，GET 请求自动重试一次
+                    if (!retried && response.code() >= 500 && "GET".equals(method)) {
+                        try {
+                            Thread.sleep(700);
+                        } catch (InterruptedException ignored) {
+                        }
+                        authed(path, method, body, cb, true);
+                        return;
+                    }
                     if (cb != null) {
                         cb.done(null, "请求失败：HTTP " + response.code());
                     }
@@ -257,6 +266,21 @@ public class Api {
         }, false);
     }
 
+    /** 带筛选的电影榜单：热门/最新/豆瓣高分/冷门佳片 + 类型/地区/年代 */
+    public void douban(String type, String tag, String genre, String region, String year,
+                       int start, final Cb<List<VideoItem>> cb) {
+        douban(type, tag, genre, region, year, "", start, cb);
+    }
+
+    public void douban(String type, String tag, String genre, String region, String year,
+                       String sort, int start, final Cb<List<VideoItem>> cb) {
+        if (!has(genre) && !has(region) && !has(year) && !hasSort(sort)) {
+            douban(type, tag, start, cb);
+            return;
+        }
+        compatList("movie", tag, genre, region, year, sort, start, cb);
+    }
+
     /**
      * 豆瓣推荐（网页版「分类 + 筛选」使用的同源接口）。
      * 参数为空字符串表示不限；sort: T 综合 / U 近期热度 / S 高分优先。
@@ -282,7 +306,7 @@ public class Api {
                 }
                 // 精简版服务端没有 /api/douban/recommends，回退到网页版同源接口
                 if (err.contains("404") || err.contains("400")) {
-                    fallbackList(kind, category, format, sort, start, cb);
+                    fallbackList(kind, category, format, region, year, sort, start, cb);
                     return;
                 }
                 postUi(cb, null, err);
@@ -290,11 +314,9 @@ public class Api {
         }, false);
     }
 
-    /**
-     * 精简版服务端兼容：剧集/综艺改用网页版同源的 /api/douban/categories，
-     * 电影沿用 /api/douban 榜单，暂无数据的分类给出搜索提示。
-     */
-    private void fallbackList(String kind, String category, String format, String sort, int start,
+    /** 精简版服务端兼容入口：按区块把筛选条件转成服务端支持的形式 */
+    private void fallbackList(String kind, String category, String format, String region,
+                              String year, String sort, int start,
                               final Cb<List<VideoItem>> cb) {
         String f = format == null ? "" : format;
         String c = category == null ? "" : category;
@@ -303,11 +325,109 @@ public class Api {
             return;
         }
         if ("tv".equals(fallbackType(kind))) {
-            categories(f.contains("综艺") ? "show" : "tv", start, cb);
+            compatList(f.contains("综艺") ? "show" : "tv", "", c, region, year, sort, start, cb);
             return;
         }
-        String tag = "S".equalsIgnoreCase(sort) ? "top" : "hot";
-        String path = "/api/douban?type=movie&tag=" + tag
+        compatList("movie", "热门", c, region, year, sort, start, cb);
+    }
+
+    /**
+     * 精简版服务端没有 /api/douban/recommends：
+     * 地区筛选走 /api/douban/categories，类型/年代筛选走 /api/douban 的标签搜索。
+     */
+    private void compatList(String section, String primary, String genre, String region,
+                            String year, String sort, int start,
+                            final Cb<List<VideoItem>> cb) {
+        if ("movie".equals(section)) {
+            if (has(genre) || has(year)) {
+                // 只有年代时给豆瓣标签补一个「热门/豆瓣高分」前缀，避免返回寥寥几条待映数据
+                String hint = has(genre) ? null : ("S".equals(sort) ? "豆瓣高分" : "热门");
+                tagSearch(hint, genre, year, region, start, sort, cb);
+                return;
+            }
+            String bucket = movieRegion(region);
+            String cat = "S".equals(sort) ? "豆瓣高分" : movieCategory(primary);
+            if (!bucket.isEmpty()) {
+                categories("movie", cat, bucket, start, sort, cb);
+            } else if (has(region)) {
+                tagSearch(null, "", "", region, start, sort, cb);
+            } else {
+                categories("movie", cat, "全部", start, sort, cb);
+            }
+            return;
+        }
+        if ("tv".equals(section) && has(genre)
+                && (genre.contains("纪录片") || genre.contains("动画"))) {
+            categories("tv", "tv",
+                    genre.contains("纪录片") ? "tv_documentary" : "tv_animation",
+                    start, sort, cb);
+            return;
+        }
+        // 精简版服务端的标签搜索混有电影，剧集/综艺加上区块标签限定内容类型
+        String hint = "show".equals(section) ? "综艺" : "电视剧";
+        if (has(genre) || has(year)) {
+            tagSearch(hint, genre, year, region, start, sort, cb);
+            return;
+        }
+        String sub = "show".equals(section) ? showRegionType(region) : tvRegionType(region);
+        if (!sub.isEmpty()) {
+            categories("tv", "show".equals(section) ? "show" : "tv", sub, start, sort, cb);
+        } else if (has(region)) {
+            tagSearch(hint, "", "", region, start, sort, cb);
+        } else {
+            categories("tv", "show".equals(section) ? "show" : "tv",
+                    "show".equals(section) ? "show" : "tv", start, sort, cb);
+        }
+    }
+
+    /** 网页版同源的分类列表：kind=tv 时 category 取 tv/show，type 为地区或分类值 */
+    private void categories(String kind, String category, String type, int start, String sort,
+                            final Cb<List<VideoItem>> cb) {
+        String path = "/api/douban/categories?kind=" + enc(kind) + "&category=" + enc(category)
+                + "&type=" + enc(type) + "&limit=25&start=" + start;
+        authed(path, "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
+                if (err != null) {
+                    postUi(cb, null, err);
+                    return;
+                }
+                List<VideoItem> list = sortByRate(parseSimpleList(body), sort);
+                if (list.isEmpty() && start == 0) {
+                    postUi(cb, new ArrayList<VideoItem>(), "该筛选条件下暂无内容，换个条件试试");
+                    return;
+                }
+                postUi(cb, list, null);
+            }
+        }, false);
+    }
+
+    /** 标签搜索：多个条件用空格组合，组合为空时逐个条件回退 */
+    private void tagSearch(String hint, String genre, String year, String region, int start,
+                           String sort, final Cb<List<VideoItem>> cb) {
+        final List<String> candidates = new ArrayList<>();
+        addTag(candidates, joinTags(hint, genre, year, region));
+        if (start == 0) {
+            addTag(candidates, joinTags(hint, genre, year));
+            addTag(candidates, joinTags(hint, genre));
+            addTag(candidates, joinTags(hint, year));
+            addTag(candidates, joinTags(hint, region));
+            addTag(candidates, hint);
+        }
+        tagTry(candidates, 0, start, sort, cb);
+    }
+
+    private void tagTry(final List<String> candidates, final int index, final int start,
+                        final String sort, final Cb<List<VideoItem>> cb) {
+        if (index >= candidates.size()) {
+            if (start == 0) {
+                postUi(cb, new ArrayList<VideoItem>(), "该筛选条件下暂无内容，换个条件试试");
+            } else {
+                postUi(cb, new ArrayList<VideoItem>(), null);
+            }
+            return;
+        }
+        String path = "/api/douban?type=movie&tag=" + enc(candidates.get(index))
                 + "&pageSize=25&pageStart=" + start;
         authed(path, "GET", null, new RawCb() {
             @Override
@@ -316,30 +436,132 @@ public class Api {
                     postUi(cb, null, err);
                     return;
                 }
-                postUi(cb, parseSimpleList(body), null);
+                List<VideoItem> list = parseSimpleList(body);
+                if (!list.isEmpty()) {
+                    postUi(cb, sortByRate(list, sort), null);
+                    return;
+                }
+                tagTry(candidates, index + 1, start, sort, cb);
             }
         }, false);
     }
 
-    /** 网页版「剧集/综艺」列表接口：category 取 tv 或 show */
-    private void categories(String category, int start, final Cb<List<VideoItem>> cb) {
-        String path = "/api/douban/categories?kind=tv&category=" + enc(category)
-                + "&type=" + enc(category) + "&limit=25&start=" + start;
-        authed(path, "GET", null, new RawCb() {
-            @Override
-            public void done(String body, String err) {
-                if (err != null) {
-                    postUi(cb, null, err);
-                    return;
-                }
-                List<VideoItem> list = parseSimpleList(body);
-                if (list.isEmpty()) {
-                    postUi(cb, new ArrayList<VideoItem>(), "该服务端未提供此类内容，请使用搜索");
-                    return;
-                }
-                postUi(cb, list, null);
+    private static void addTag(List<String> out, String tag) {
+        if (has(tag) && !out.contains(tag)) {
+            out.add(tag);
+        }
+    }
+
+    private static String joinTags(String... parts) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (!has(p)) {
+                continue;
             }
-        }, false);
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(p.trim());
+        }
+        return sb.toString();
+    }
+
+    private static boolean has(String v) {
+        return v != null && v.length() > 0 && !"全部".equals(v);
+    }
+
+    private static boolean hasSort(String sort) {
+        return sort != null && sort.length() > 0 && !"T".equals(sort);
+    }
+
+    /** 精简版服务端不支持排序参数，高分优先在本地按评分重排 */
+    private static List<VideoItem> sortByRate(List<VideoItem> list, String sort) {
+        if (list == null || list.size() < 2 || !"S".equals(sort)) {
+            return list;
+        }
+        try {
+            java.util.Collections.sort(list, new java.util.Comparator<VideoItem>() {
+                @Override
+                public int compare(VideoItem a, VideoItem b) {
+                    return Float.compare(rate(b.rate), rate(a.rate));
+                }
+            });
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    private static float rate(String v) {
+        try {
+            return Float.parseFloat(v);
+        } catch (Exception e) {
+            return 0f;
+        }
+    }
+
+    private static String movieCategory(String primary) {
+        String p = primary == null ? "" : primary;
+        if (p.contains("最新")) {
+            return "最新";
+        }
+        if (p.contains("高分")) {
+            return "豆瓣高分";
+        }
+        if (p.contains("冷门")) {
+            return "冷门佳片";
+        }
+        return "热门";
+    }
+
+    private static String movieRegion(String region) {
+        String r = region == null ? "" : region;
+        if (!has(r)) {
+            return "";
+        }
+        if (r.contains("华语") || r.contains("中国") || r.contains("香港") || r.contains("台湾")) {
+            return "华语";
+        }
+        if (r.contains("日本")) {
+            return "日本";
+        }
+        if (r.contains("韩国")) {
+            return "韩国";
+        }
+        if (r.contains("欧美") || r.contains("美国") || r.contains("英国") || r.contains("法国")
+                || r.contains("德国") || r.contains("意大利") || r.contains("西班牙")
+                || r.contains("加拿大") || r.contains("澳大利亚") || r.contains("爱尔兰")
+                || r.contains("瑞典") || r.contains("巴西") || r.contains("丹麦")) {
+            return "欧美";
+        }
+        return "";
+    }
+
+    private static String tvRegionType(String region) {
+        String b = movieRegion(region);
+        if ("华语".equals(b)) {
+            return "tv_domestic";
+        }
+        if ("日本".equals(b)) {
+            return "tv_japanese";
+        }
+        if ("韩国".equals(b)) {
+            return "tv_korean";
+        }
+        if ("欧美".equals(b)) {
+            return "tv_american";
+        }
+        return "";
+    }
+
+    private static String showRegionType(String region) {
+        String b = movieRegion(region);
+        if ("华语".equals(b)) {
+            return "show_domestic";
+        }
+        if (b.isEmpty()) {
+            return "";
+        }
+        return "show_foreign";
     }
 
     private static String fallbackType(String kind) {
@@ -359,8 +581,6 @@ public class Api {
         }
         return "hot";
     }
-
-    /** Bangumi 每日放送（按星期取值 Mon..Sun） */
     public void bangumiCalendar(String weekdayEn, final Cb<List<VideoItem>> cb) {
         authed("/api/bangumi/calendar", "GET", null, new RawCb() {
             @Override

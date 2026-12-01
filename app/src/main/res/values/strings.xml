@@ -19,4 +19,7 @@
     <string name="episodes">选集</string>
     <string name="speed">倍速</string>
     <string name="settings">设置</string>
+    <string name="brand_line">剧好看</string>
+    <string name="brand_contact">感谢使用剧好看</string>
+    <string name="brand_copyright">开源项目 · 仅供学习交流</string>
 </resources>

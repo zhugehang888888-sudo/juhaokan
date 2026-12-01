@@ -10,31 +10,80 @@ android {
         applicationId "com.juhaokan.yingshi"
         minSdk 23
         targetSdk 34
-        versionCode 59
-        versionName "1.8.11"
+        versionCode 61
+        versionName "1.8.13"
         resConfigs "zh", "en"
+    }
 
-        // 服务端相关配置：开源版全部留空，由用户在登录页手动填写。
-        // 如需自行内置，可在 local.properties 中读取后在这里赋值。
-        buildConfigField "boolean", "BUILT_IN_SERVER", "false"
-        buildConfigField "boolean", "SHOW_BRAND", "false"
-        buildConfigField "String", "SERVER_URL", '""'
-        buildConfigField "String", "SERVER_USER", '""'
-        buildConfigField "String", "SERVER_PASS", '""'
-        buildConfigField "String", "LIVE_SOURCES", '""'
+    flavorDimensions "edition"
+    productFlavors {
+        // 内置版：内置服务器地址与账号，打开自动登录，设置页隐藏服务器参数
+        builtin {
+            dimension "edition"
+            versionName "1.8.13"
+            buildConfigField "boolean", "BUILT_IN_SERVER", "true"
+            buildConfigField "boolean", "SHOW_BRAND", "false"
+            buildConfigField "String", "SERVER_URL", "\"http://192.168.3.19:3000\""
+            buildConfigField "String", "SERVER_USER", "\"admin\""
+            buildConfigField "String", "SERVER_PASS", "\"admin123\""
+            // 内置版：预置三个直播订阅源（名称|地址，分号分隔），首次进入直播自动可用
+            buildConfigField "String", "LIVE_SOURCES", "\"1234|http://192.168.3.19:1234;1905|http://192.168.3.19:1905;ysp|http://192.168.3.19:8767/all.m3u\""
+        }
+        // 内置版（云端）：服务器 8.210.162.191:3500
+        builtinCloud {
+            dimension "edition"
+            versionName "1.7.7.2"
+            buildConfigField "boolean", "BUILT_IN_SERVER", "true"
+            buildConfigField "boolean", "SHOW_BRAND", "false"
+            buildConfigField "String", "SERVER_URL", "\"http://8.210.162.191:3500\""
+            buildConfigField "String", "SERVER_USER", "\"admin\""
+            buildConfigField "String", "SERVER_PASS", "\"admin123\""
+            buildConfigField "String", "LIVE_SOURCES", "\"1234|http://8.210.162.191:1234;1905|http://8.210.162.191:1905;ysp|http://8.210.162.191:8767/all.m3u\""
+        }
+        // 手动版：登录窗口空白需手动填写，设置页保留服务器参数，不预置直播订阅源
+        manual {
+            dimension "edition"
+            versionName "1.8.13.1"
+            buildConfigField "boolean", "BUILT_IN_SERVER", "false"
+            buildConfigField "boolean", "SHOW_BRAND", "true"
+            buildConfigField "String", "SERVER_URL", "\"\""
+            buildConfigField "String", "SERVER_USER", "\"\""
+            buildConfigField "String", "SERVER_PASS", "\"\""
+            buildConfigField "String", "LIVE_SOURCES", "\"\""
+        }
+        // 手动版（无品牌）：功能完全相同，只是登录页/设置页不显示「逍遥子科技」
+        manualClean {
+            dimension "edition"
+            versionName "1.8.13.2"
+            buildConfigField "boolean", "BUILT_IN_SERVER", "false"
+            buildConfigField "boolean", "SHOW_BRAND", "false"
+            buildConfigField "String", "SERVER_URL", "\"\""
+            buildConfigField "String", "SERVER_USER", "\"\""
+            buildConfigField "String", "SERVER_PASS", "\"\""
+            buildConfigField "String", "LIVE_SOURCES", "\"\""
+        }
     }
 
     buildFeatures {
         buildConfig true
     }
 
+    signingConfigs {
+        release {
+            storeFile file("../oriontv.jks")
+            storePassword "oriontv123"
+            keyAlias "oriontv"
+            keyPassword "oriontv123"
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             shrinkResources false
-            // 开源仓库不附带签名证书，release 直接使用 debug 签名，方便自行构建安装。
-            // 正式发布请替换为自己的 keystore。
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
 
@@ -70,3 +119,5 @@ dependencies {
     implementation 'androidx.media3:media3-ui:1.4.1'
     implementation 'com.squareup.okhttp3:okhttp:3.14.9'
 }
+
+

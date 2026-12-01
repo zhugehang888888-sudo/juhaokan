@@ -1177,7 +1177,8 @@ public class MainActivity extends Activity {
         String format;
         if (tab == TAB_MOVIE) {
             if (!ALL.equals(primary)) {
-                App.get().api().douban("movie", primary, offset, cb);
+                App.get().api().douban("movie", primary, blank(fType), blank(fRegion),
+                        blank(fYear), fSort, offset, cb);
                 return;
             }
             kind = "movie";
