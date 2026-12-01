@@ -10,9 +10,9 @@
 
 ## 下载
 
-- **最新版本**：前往 [Releases](../../releases) 下载 v1.8.15 三版安装包（内置版 / 手动版 / 手动无品牌版）
+- **最新版本**：[juhaokan-1.8.15.2-clean.apk](../../releases/download/v1.8.15/juhaokan-1.8.15.2-clean.apk)（单版本，无品牌）
 - **历史版本与更新说明**：[Releases](../../releases) · [CHANGELOG.md](CHANGELOG.md)
-- **完整使用说明**：[docs/USAGE.md](docs/USAGE.md)
+- **完整使用说明**：[docs/USAGE.md](docs/USAGE.md)（[PDF 版](../../releases/download/v1.8.15/OrionTVPlus-USER-GUIDE-v1.8.15.pdf)）
 
 ![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png)
 
