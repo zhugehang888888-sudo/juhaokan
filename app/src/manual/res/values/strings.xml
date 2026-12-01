@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 仅「手动版」显示品牌信息；内置版与无品牌版使用 main 中的中性文案 -->
+    <string name="brand_line">逍遥子科技 出品</string>
+    <string name="brand_contact">联系：闲鱼搜「逍遥子科技」｜微信 admin-007a</string>
+    <string name="brand_copyright">版权所有 · 翻版必究</string>
+</resources>

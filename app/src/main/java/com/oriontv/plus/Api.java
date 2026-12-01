@@ -281,6 +281,41 @@ public class Api {
         compatList("movie", tag, genre, region, year, sort, start, cb);
     }
 
+    /** 服务端后台配置的直播源（/api/live/sources），用于自动同步到直播栏目 */
+    public void liveSources(final Cb<List<LiveSource>> cb) {
+        authed("/api/live/sources", "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
+                if (err != null) {
+                    postUi(cb, null, err);
+                    return;
+                }
+                List<LiveSource> out = new ArrayList<>();
+                try {
+                    JSONObject root = new JSONObject(body);
+                    JSONArray arr = root.optJSONArray("data");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null || o.optBoolean("disabled", false)) {
+                                continue;
+                            }
+                            String url = o.optString("url", "").trim();
+                            if (url.isEmpty()) {
+                                continue;
+                            }
+                            LiveSource s = new LiveSource(o.optString("name", ""), url);
+                            s.backend = true;
+                            out.add(s);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                postUi(cb, out, null);
+            }
+        }, false);
+    }
+
     /**
      * 豆瓣推荐（网页版「分类 + 筛选」使用的同源接口）。
      * 参数为空字符串表示不限；sort: T 综合 / U 近期热度 / S 高分优先。

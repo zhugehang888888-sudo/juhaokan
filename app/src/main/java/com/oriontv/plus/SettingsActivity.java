@@ -320,7 +320,7 @@ public class SettingsActivity extends Activity {
         swClock.setBackgroundResource(prefs.clockEnabled()
                 ? R.drawable.bg_switch_on : R.drawable.bg_switch_off);
         valHomeMode.setText(prefs.homeLive() ? "直播" : "影视");
-        int n = LiveSource.list(prefs).size();
+        int n = LiveSource.all(prefs).size();
         valLiveSources.setText(n == 0 ? "未添加" : n + " 个");
         valLiveDecode.setText(decodeLabel(prefs.liveDecode()));
         valLiveKernel.setText(prefs.liveKernel() == 1 ? "系统播放器" : "Media3");
@@ -387,9 +387,39 @@ public class SettingsActivity extends Activity {
             sourcesDialog.dismiss();
         }
         sourcesDialog = null;
-        final List<LiveSource> list = LiveSource.list(prefs);
+        final List<LiveSource> list = LiveSource.all(prefs);
+        String stored = prefs.liveDefaultSource();
+        String matchedKey = "";
+        for (LiveSource s : list) {
+            if (s.isDefault(stored)) {
+                matchedKey = s.defaultKey();
+                break;
+            }
+        }
+        if (!matchedKey.isEmpty() && !matchedKey.equals(stored)) {
+            // 旧版本只存地址，升级为「本地/云端 + 地址」，避免同名同址两个源都显示默认
+            prefs.setLiveDefaultSource(matchedKey);
+            stored = matchedKey;
+        }
         final String def = list.isEmpty() ? ""
-                : (prefs.liveDefaultSource().isEmpty() ? list.get(0).url : prefs.liveDefaultSource());
+                : (matchedKey.isEmpty() ? list.get(0).defaultKey() : stored);
+        // 打开列表时后台刷新一次服务端推送源，有变化就自动重开列表
+        if (prefs.livePush()) {
+            final String before = prefs.livePushSources();
+            App.get().api().liveSources(new Api.Cb<List<LiveSource>>() {
+                @Override
+                public void done(List<LiveSource> data, String err) {
+                    if (data == null || isFinishing()) {
+                        return;
+                    }
+                    LiveSource.savePush(prefs, data);
+                    if (!prefs.livePushSources().equals(before)) {
+                        refreshToggles();
+                        showLiveSources();
+                    }
+                }
+            });
+        }
         ScrollView sc = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -397,10 +427,66 @@ public class SettingsActivity extends Activity {
         box.setPadding(pad, Ui.dp(this, 6), pad, pad);
 
         View firstFocus = null;
+
+        // 服务端推送开关：默认开启，关闭后只显示自己添加的直播源
+        LinearLayout pushRow = new LinearLayout(this);
+        pushRow.setOrientation(LinearLayout.HORIZONTAL);
+        pushRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        pushRow.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        TextView pushLabel = new TextView(this);
+        pushLabel.setText("接收后端推送直播源");
+        pushLabel.setTextSize(14);
+        pushLabel.setTextColor(0xFFF2F6F9);
+        pushLabel.setBackgroundResource(R.drawable.bg_menu_item);
+        pushLabel.setFocusable(true);
+        pushLabel.setSingleLine(true);
+        pushLabel.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        pushLabel.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pushState = new TextView(this);
+        pushState.setText(prefs.livePush() ? "已开启 ✓" : "已关闭");
+        pushState.setTextSize(13);
+        pushState.setTextColor(prefs.livePush() ? 0xFF22C55E : 0xFF9DAAB6);
+        pushState.setPadding(Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14));
+        pushState.setBackgroundResource(R.drawable.bg_menu_item);
+        pushState.setFocusable(true);
+        View.OnClickListener togglePush = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean open = !prefs.livePush();
+                prefs.setLivePush(open);
+                if (!open) {
+                    // 关闭云端后，云端源（含它占用的默认）全部失效，默认回到第一个本地源
+                    List<LiveSource> locals = LiveSource.list(prefs);
+                    String def = prefs.liveDefaultSource();
+                    boolean found = false;
+                    for (LiveSource s : locals) {
+                        if (s.isDefault(def)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        prefs.setLiveDefaultSource(locals.isEmpty() ? "" : locals.get(0).defaultKey());
+                    }
+                }
+                refreshToggles();
+                showLiveSources();
+            }
+        };
+        pushLabel.setOnClickListener(togglePush);
+        pushState.setOnClickListener(togglePush);
+        int idPush = View.generateViewId();
+        pushState.setId(idPush);
+        pushLabel.setNextFocusRightId(idPush);
+        pushState.setNextFocusLeftId(idPush);
+        pushRow.addView(pushLabel);
+        pushRow.addView(pushState);
+        box.addView(pushRow);
         for (int i = 0; i < list.size(); i++) {
             final int index = i;
             final LiveSource s = list.get(i);
-            final boolean isDefault = s.url.equals(def);
+            final boolean isDefault = s.isDefault(def);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -408,9 +494,10 @@ public class SettingsActivity extends Activity {
 
             TextView info = new TextView(this);
             // 列表里只显示订阅名称，地址默认隐藏，点「编辑」才看得到
-            info.setText(isDefault
-                    ? (s.name == null || s.name.isEmpty() ? "直播源" : s.name) + "  ·  默认"
-                    : (s.name == null || s.name.isEmpty() ? "直播源" : s.name));
+            String label = (s.name == null || s.name.isEmpty())
+                    ? LiveSource.guessName(s.url) : s.name;
+            info.setText(label + (s.backend ? "  ·  云端" : "  ·  本地")
+                    + (isDefault ? "  ·  默认" : ""));
             info.setTextSize(14);
             info.setTextColor(0xFFF2F6F9);
             info.setBackgroundResource(R.drawable.bg_menu_item);
@@ -424,7 +511,11 @@ public class SettingsActivity extends Activity {
             info.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    editLiveSource(index);
+                    if (s.backend) {
+                        Ui.toast(SettingsActivity.this, "服务端推送的源请在后台管理，这里可设为默认");
+                        return;
+                    }
+                    editLiveSourceByUrl(s.url);
                 }
             });
 
@@ -441,7 +532,7 @@ public class SettingsActivity extends Activity {
                         Ui.toast(SettingsActivity.this, "该订阅源已经是默认");
                         return;
                     }
-                    prefs.setLiveDefaultSource(s.url);
+                    prefs.setLiveDefaultSource(s.defaultKey());
                     refreshToggles();
                     Ui.toast(SettingsActivity.this, "已设为默认订阅源");
                     showLiveSources();
@@ -457,7 +548,7 @@ public class SettingsActivity extends Activity {
             edit.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    editLiveSource(index);
+                    editLiveSourceByUrl(s.url);
                 }
             });
 
@@ -471,18 +562,28 @@ public class SettingsActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     List<LiveSource> now = LiveSource.list(prefs);
-                    if (index < now.size()) {
-                        now.remove(index);
-                        LiveSource.save(prefs, now);
-                        if (s.url.equals(prefs.liveDefaultSource())) {
-                            prefs.setLiveDefaultSource(now.isEmpty() ? "" : now.get(0).url);
+                    boolean removed = false;
+                    for (int i = now.size() - 1; i >= 0; i--) {
+                        if (now.get(i).url.equals(s.url)) {
+                            now.remove(i);
+                            removed = true;
                         }
-                        refreshToggles();
-                        Ui.toast(SettingsActivity.this, "已删除该订阅源");
-                        showLiveSources();
                     }
+                    if (!removed) {
+                        Ui.toast(SettingsActivity.this, "服务端推送的源请在后台删除");
+                        return;
+                    }
+                    LiveSource.save(prefs, now);
+                    if (s.isDefault(prefs.liveDefaultSource())) {
+                        prefs.setLiveDefaultSource(now.isEmpty() ? "" : now.get(0).defaultKey());
+                    }
+                    refreshToggles();
+                    Ui.toast(SettingsActivity.this, "已删除该订阅源");
+                    showLiveSources();
                 }
             });
+            edit.setVisibility(s.backend ? View.GONE : View.VISIBLE);
+            del.setVisibility(s.backend ? View.GONE : View.VISIBLE);
             // 遥控器：上下选行，OK 编辑，右键到「设为默认 / 编辑 / 删除」，鼠标触摸照旧可用
             int idInfo = View.generateViewId();
             int idDef = View.generateViewId();
@@ -532,7 +633,7 @@ public class SettingsActivity extends Activity {
         box.addView(add);
 
         TextView tip = new TextView(this);
-        tip.setText("支持 m3u / txt 订阅地址；地址默认隐藏，点「编辑」可查看和修改名称、链接。");
+        tip.setText("支持 m3u / txt 订阅地址；地址默认隐藏，点「编辑」可查看和修改名称、链接。服务端推送的源会自动同步，可设为默认。");
         tip.setTextSize(12);
         tip.setTextColor(0xFF9DAAB6);
         tip.setPadding(0, Ui.dp(this, 12), 0, 0);
@@ -561,6 +662,17 @@ public class SettingsActivity extends Activity {
             }
         });
         dlg.show();
+    }
+
+    /** 按地址找到自己添加的订阅源再进入编辑（服务端推送的源不参与编辑） */
+    private void editLiveSourceByUrl(String url) {
+        List<LiveSource> now = LiveSource.list(prefs);
+        for (int i = 0; i < now.size(); i++) {
+            if (now.get(i).url.equals(url)) {
+                editLiveSource(i);
+                return;
+            }
+        }
     }
 
     /** 编辑 / 新增订阅源，index < 0 表示新增 */

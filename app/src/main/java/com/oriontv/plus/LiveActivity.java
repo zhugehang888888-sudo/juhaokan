@@ -549,6 +549,28 @@ public class LiveActivity extends Activity {
         }
         sourcesSig = prefs.liveSources();
         serverSig = prefs.activeServerId();
+        // 服务端后台配置了直播源时自动同步过来，和自己添加的源一起展示
+        if (prefs.livePush()) {
+            loading.setVisibility(View.VISIBLE);
+            empty.setVisibility(View.GONE);
+            App.get().api().liveSources(new Api.Cb<List<LiveSource>>() {
+                @Override
+                public void done(List<LiveSource> data, String err) {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    if (data != null) {
+                        LiveSource.savePush(prefs, data);
+                    }
+                    startLoad(LiveSource.all(prefs));
+                }
+            });
+            return;
+        }
+        startLoad(LiveSource.all(prefs));
+    }
+
+    private void startLoad(List<LiveSource> sources) {
         cancelPlayTimeout();
         loading.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
@@ -584,15 +606,19 @@ public class LiveActivity extends Activity {
         String def = prefs.liveDefaultSource();
         LiveSource first = sources.get(0);
         if (TextUtils.isEmpty(def)) {
-            prefs.setLiveDefaultSource(first.url);
+            prefs.setLiveDefaultSource(first.defaultKey());
             return first;
         }
         for (LiveSource s : sources) {
-            if (s.url.equals(def)) {
+            if (s.isDefault(def)) {
+                // 旧版本只存地址，这里顺手升级为「本地/云端 + 地址」
+                if (!s.defaultKey().equals(def)) {
+                    prefs.setLiveDefaultSource(s.defaultKey());
+                }
                 return s;
             }
         }
-        prefs.setLiveDefaultSource(first.url);
+        prefs.setLiveDefaultSource(first.defaultKey());
         return first;
     }
 
@@ -1015,7 +1041,7 @@ public class LiveActivity extends Activity {
     /* ------------------------------------------------------------------ */
 
     private void chooseSource() {
-        final List<LiveSource> list = LiveSource.list(prefs);
+        final List<LiveSource> list = LiveSource.all(prefs);
         if (list.isEmpty()) {
             Ui.toast(this, "还没有订阅源，请先添加");
             startActivity(new Intent(this, SettingsActivity.class)
@@ -1026,9 +1052,12 @@ public class LiveActivity extends Activity {
         int checked = 0;
         for (int i = 0; i < list.size(); i++) {
             LiveSource s = list.get(i);
+            boolean cur = currentSource != null && s.url.equals(currentSource.url)
+                    && s.backend == currentSource.backend;
             labels[i] = (TextUtils.isEmpty(s.name) ? LiveSource.guessName(s.url) : s.name)
-                    + (currentSource != null && s.url.equals(currentSource.url) ? "（当前）" : "");
-            if (currentSource != null && s.url.equals(currentSource.url)) {
+                    + (s.backend ? "（云端）" : "（本地）")
+                    + (cur ? "（当前）" : "");
+            if (cur) {
                 checked = i;
             }
         }
@@ -1040,7 +1069,7 @@ public class LiveActivity extends Activity {
                     public void onClick(DialogInterface dialog, int which) {
                         dialog.dismiss();
                         LiveSource s = list.get(which);
-                        prefs.setLiveDefaultSource(s.url);
+                        prefs.setLiveDefaultSource(s.defaultKey());
                         loadChannels();
                     }
                 })

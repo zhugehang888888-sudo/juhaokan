@@ -10,8 +10,9 @@
 
 ## 下载
 
-- **直接安装**：[juhaokan-1.8.11-clean.apk](../../releases/download/v1.8.11/juhaokan-1.8.11-clean.apk)
-- 历史版本与更新说明：[Releases](../../releases)
+- **最新版本**：前往 [Releases](../../releases) 下载 v1.8.15 三版安装包（内置版 / 手动版 / 手动无品牌版）
+- **历史版本与更新说明**：[Releases](../../releases) · [CHANGELOG.md](CHANGELOG.md)
+- **完整使用说明**：[docs/USAGE.md](docs/USAGE.md)
 
 ![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png)
 
@@ -23,6 +24,7 @@
 - **搜索**：片名搜索 + 拼音首字母搜索（如 `xyj` → 西游记），内置词库兜底，无结果提示友好
 - **详情与播放**：多源切换、选集、自动记忆播放进度、跳过片头片尾、去广告、0.1–8 倍速
 - **直播**：支持 m3u / txt 订阅源，同名频道合并、起播失败自动换源、手动切换线路
+- **直播源同步**：自动读取服务端后台配置的所有直播源，本地 / 云端分开显示，可分别设默认，支持开关关闭云端推送
 - **收藏与同步**：收藏、播放记录、跳过配置与服务端同步，支持批量取消收藏
 - **多服务器**：可保存多个服务端地址，随时切换默认账号
 - **投屏**：DLNA 搜索同一局域网设备，影视与直播均可投屏
@@ -45,6 +47,10 @@
 | 手机 · 长集数名自动换行 | 电视 · 长集数名自动换行 |
 | --- | --- |
 | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/10-episodes-phone-v2.png) | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/11-episodes-tv-v2.png) |
+
+| 直播订阅源（本地 / 云端） |
+| --- |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/12-live-sources.png) |
 
 > 截图中的海报、平台名称与节目名称均已做打码处理。
 

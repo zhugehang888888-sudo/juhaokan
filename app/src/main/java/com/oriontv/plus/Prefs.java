@@ -26,6 +26,7 @@ public class Prefs {
     /** 直播订阅源按账号隔离存储：livesources_<账号id> / livedefault_<账号id> */
     private static final String KEY_LIVE_SOURCES = "livesources";
     private static final String KEY_LIVE_DEFAULT = "livedefault";
+    private static final String KEY_LIVE_PUSH = "livepushlist";
     private static final String KEY_LIVE_SCOPED = "livescope_v1";
 
     private final SharedPreferences sp;
@@ -417,6 +418,24 @@ public class Prefs {
 
     public void setLiveDefaultSource(String v) {
         writeScoped(KEY_LIVE_DEFAULT, v);
+    }
+
+    /** 是否自动接收服务端推送的直播源（默认开启，只影响服务端源，不影响自己添加的源） */
+    public boolean livePush() {
+        return sp.getBoolean("livepush", true);
+    }
+
+    public void setLivePush(boolean v) {
+        sp.edit().putBoolean("livepush", v).apply();
+    }
+
+    /** 服务端推送直播源缓存（JSON 数组：[{name,url}]），按账号隔离 */
+    public String livePushSources() {
+        return readScoped(KEY_LIVE_PUSH, "livepushsources");
+    }
+
+    public void setLivePushSources(String v) {
+        writeScoped(KEY_LIVE_PUSH, v);
     }
 
     /** 直播解码方式：0 自动 / 1 硬解 / 2 软解 */
