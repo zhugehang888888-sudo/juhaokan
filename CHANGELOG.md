@@ -1,6 +1,6 @@
 # 剧好看 更新日志
 
-包名统一为 `com.juhaokan.yingshi`，三版本（内置版 / 手动版 / 云端内置版）可互相覆盖安装。
+包名统一为 `com.juhaokan.yingshi`
 
 ## v1.8.15（当前，versionCode 63）
 
