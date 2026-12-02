@@ -10,7 +10,7 @@
 
 ## 下载
 
-- **最新版本**：[juhaokan-1.8.15.2-clean.apk](../../releases/download/v1.8.15/juhaokan-1.8.15.2-clean.apk)
+- **最新版本**：[juhaokan-1.8.17.2-clean.apk](../../releases/download/v1.8.17/juhaokan-1.8.17.2-clean.apk)
 - **完整使用说明**：[docs/USAGE.md](docs/USAGE.md)
 
 ![首页](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/02-home-v3.png)
