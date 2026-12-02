@@ -106,7 +106,7 @@ gradlew.bat assembleRelease
 ## 服务端
 
 客户端所有数据都来自你自己部署的服务端，登录页填写 `http://服务器地址:端口` 与账号密码即可。
-接口契约见 [docs/API.md](docs/API.md)，与 MoonTV /LunaTV/decotv/ MoonTVPlus 服务端的接口保持一致。
+接口契约见 [docs/API.md](docs/API.md)，与 MoonTV / LunaTV / decotv / MoonTVPlus 服务端的接口保持一致。
 
 ## 自定义
 
