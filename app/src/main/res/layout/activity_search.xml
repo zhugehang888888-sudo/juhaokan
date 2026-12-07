@@ -126,6 +126,22 @@
             android:textColor="@color/text2"
             android:textSize="12sp" />
 
+        <!-- 按资源站筛选：仅 DecoTV 等多源聚合服务端出现 -->
+        <HorizontalScrollView
+            android:id="@+id/sourceFilterBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/sourceFilterList"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/searchGrid"
             android:layout_width="match_parent"

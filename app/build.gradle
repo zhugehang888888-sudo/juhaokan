@@ -10,8 +10,8 @@ android {
         applicationId "com.juhaokan.yingshi"
         minSdk 23
         targetSdk 34
-        versionCode 63
-        versionName "1.8.15"
+        versionCode 66
+        versionName "1.8.18"
         resConfigs "zh", "en"
     }
 
@@ -20,7 +20,7 @@ android {
         // 内置版：内置服务器地址与账号，打开自动登录，设置页隐藏服务器参数
         builtin {
             dimension "edition"
-            versionName "1.8.15"
+            versionName "1.8.18"
             buildConfigField "boolean", "BUILT_IN_SERVER", "true"
             buildConfigField "boolean", "SHOW_BRAND", "false"
             buildConfigField "String", "SERVER_URL", "\"http://192.168.3.19:3000\""
@@ -43,7 +43,7 @@ android {
         // 手动版：登录窗口空白需手动填写，设置页保留服务器参数，不预置直播订阅源
         manual {
             dimension "edition"
-            versionName "1.8.15.1"
+            versionName "1.8.18.1"
             buildConfigField "boolean", "BUILT_IN_SERVER", "false"
             buildConfigField "boolean", "SHOW_BRAND", "true"
             buildConfigField "String", "SERVER_URL", "\"\""
@@ -54,7 +54,7 @@ android {
         // 手动版（无品牌）：功能完全相同，只是登录页/设置页不显示「逍遥子科技」
         manualClean {
             dimension "edition"
-            versionName "1.8.15.2"
+            versionName "1.8.18.2"
             buildConfigField "boolean", "BUILT_IN_SERVER", "false"
             buildConfigField "boolean", "SHOW_BRAND", "false"
             buildConfigField "String", "SERVER_URL", "\"\""

@@ -1,6 +1,10 @@
 package com.oriontv.plus;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -148,6 +152,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        showCrashReportIfAny();
 
         grid = findViewById(R.id.grid);
         chipRow = findViewById(R.id.chipRow);
@@ -1431,4 +1436,49 @@ public class MainActivity extends Activity {
         }
         startActivity(i);
     }
+
+    /** 上次进程崩溃时留下的堆栈，启动后弹窗展示，可复制反馈。 */
+    private void showCrashReportIfAny() {
+        if (crashShown) {
+            return;
+        }
+        final String log = CrashLog.read(this);
+        if (log == null || log.trim().isEmpty()) {
+            return;
+        }
+        crashShown = true;
+        TextView tv = new TextView(this);
+        tv.setText(log);
+        tv.setTextSize(11);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        int p = Ui.dp(this, 16);
+        tv.setPadding(p, p, p, p);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("上次运行崩溃日志")
+                .setView(sv)
+                .setPositiveButton("复制日志", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        try {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("crash", log));
+                            Ui.toast(MainActivity.this, "已复制，可直接粘贴发送");
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                })
+                .setNeutralButton("删除日志", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        CrashLog.clear(MainActivity.this);
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private static boolean crashShown = false;
 }

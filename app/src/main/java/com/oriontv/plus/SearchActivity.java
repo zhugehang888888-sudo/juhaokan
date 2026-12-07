@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -17,8 +18,10 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class SearchActivity extends Activity {
@@ -32,6 +35,12 @@ public class SearchActivity extends Activity {
     private TextView kbToggle;
     private boolean keyboardVisible = true;
     private int cols = 5;
+    /** 当前服务端是否为 DecoTV 这类多源聚合服务端（决定是否显示资源站筛选） */
+    private boolean decoServer;
+    private HorizontalScrollView sourceBar;
+    private LinearLayout sourceList;
+    private final List<CardItem> allCards = new ArrayList<>();
+    private String activeSource = "";
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private int searchSeq = 0;
 
@@ -62,7 +71,11 @@ public class SearchActivity extends Activity {
         hint = findViewById(R.id.searchHint);
         keyboard = findViewById(R.id.searchKeyboard);
         kbToggle = findViewById(R.id.kbToggle);
+        sourceBar = findViewById(R.id.sourceFilterBar);
+        sourceList = findViewById(R.id.sourceFilterList);
         final TextView searchBtn = findViewById(R.id.searchBtn);
+
+        detectDecoServer();
 
         buildKeyboard();
         kbToggle.setOnClickListener(new View.OnClickListener() {
@@ -537,6 +550,111 @@ public class SearchActivity extends Activity {
         return out;
     }
 
+    /** DecoTV 等增强服务端才有 /api/server-config，据此启用「按资源站筛选」 */
+    private void detectDecoServer() {
+        App.get().api().serverConfig(new Api.Cb<org.json.JSONObject>() {
+            @Override
+            public void done(org.json.JSONObject data, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                // 只有 DecoTV 的 server-config 带 AuthMode；TV PLUS 等旧服务端没有，
+                // 避免把「按资源站筛选」误显示到其他平台。
+                decoServer = data != null && !data.optString("SiteName", "").isEmpty()
+                        && data.has("AuthMode");
+                if (decoServer && !allCards.isEmpty()) {
+                    applySourceFilter();
+                }
+            }
+        });
+    }
+
+    /**
+     * DecoTV 搜索会把多个资源站的结果聚在一起，这里按 source_name 生成筛选条。
+     * 其他服务端（或只有一个源）不显示，保持原样。
+     */
+    private void applySourceFilter() {
+        if (sourceBar == null || sourceList == null) {
+            return;
+        }
+        if (!decoServer || allCards.size() < 2) {
+            sourceBar.setVisibility(View.GONE);
+            adapter.setItems(allCards);
+            return;
+        }
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (CardItem c : allCards) {
+            String s = sourceLabel(c);
+            if (!s.isEmpty()) {
+                Integer old = counts.get(s);
+                counts.put(s, old == null ? 1 : old + 1);
+            }
+        }
+        if (counts.size() < 2) {
+            sourceBar.setVisibility(View.GONE);
+            adapter.setItems(allCards);
+            return;
+        }
+        sourceList.removeAllViews();
+        addSourceChip("全部", allCards.size(), "");
+        for (Map.Entry<String, Integer> e : counts.entrySet()) {
+            addSourceChip(e.getKey(), e.getValue(), e.getKey());
+        }
+        List<CardItem> filtered = new ArrayList<>();
+        for (CardItem c : allCards) {
+            if (activeSource.isEmpty() || activeSource.equals(sourceLabel(c))) {
+                filtered.add(c);
+            }
+        }
+        sourceBar.setVisibility(View.VISIBLE);
+        adapter.setItems(filtered);
+    }
+
+    private static String sourceLabel(CardItem c) {
+        if (c == null) {
+            return "";
+        }
+        return c.sourceName == null || c.sourceName.isEmpty() ? c.source : c.sourceName;
+    }
+
+    private void addSourceChip(String label, int count, final String value) {
+        TextView chip = new TextView(this);
+        chip.setText(label + " " + count);
+        chip.setTextSize(12);
+        chip.setTextColor(getResources().getColor(
+                value.equals(activeSource) ? R.color.accent : R.color.chip_text));
+        chip.setBackgroundResource(R.drawable.bg_chip);
+        int ph = Ui.dp(this, 12);
+        int pv = Ui.dp(this, 6);
+        chip.setPadding(ph, pv, ph, pv);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(Ui.dp(this, 8));
+        chip.setLayoutParams(lp);
+        chip.setFocusable(true);
+        chip.setClickable(true);
+        chip.setOnHoverListener(new View.OnHoverListener() {
+            @Override
+            public boolean onHover(View v, android.view.MotionEvent event) {
+                if (event.getActionMasked() == android.view.MotionEvent.ACTION_HOVER_ENTER) {
+                    v.requestFocusFromTouch();
+                }
+                return false;
+            }
+        });
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                activeSource = value;
+                applySourceFilter();
+                if (!value.isEmpty()) {
+                    hint.setText("按「" + value + "」筛选 · 方向键选择，OK 进入");
+                }
+            }
+        });
+        sourceList.addView(chip);
+    }
+
     private void renderResults(String q, List<VideoItem> data, String err,
                                boolean pinyin, boolean focusResults, List<String> seeds) {
         loading.setVisibility(View.GONE);
@@ -580,6 +698,10 @@ public class SearchActivity extends Activity {
                 hint.setText("共 " + cards.size() + " 个播放源 · 方向键选择，OK 进入");
             }
         }
+        allCards.clear();
+        allCards.addAll(cards);
+        activeSource = "";
+        applySourceFilter();
         // 出结果后自动选中第一项，遥控器可直接按「确认」进入
         if (focusResults && !cards.isEmpty()) {
             focusFirstResult();

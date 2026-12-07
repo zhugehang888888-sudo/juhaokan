@@ -317,6 +317,45 @@ public class Api {
     }
 
     /**
+     * 服务端信息（DecoTV 等增强版服务端提供）。
+     * 普通 MoonTV / MoonTVPlus 返回 404，调用方据此隐藏对应入口。
+     */
+    public void serverConfig(final Cb<JSONObject> cb) {
+        authed("/api/server-config", "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
+                if (err != null) {
+                    postUi(cb, null, err);
+                    return;
+                }
+                try {
+                    postUi(cb, new JSONObject(body), null);
+                } catch (Exception e) {
+                    postUi(cb, null, "数据解析失败");
+                }
+            }
+        }, false);
+    }
+
+    /** 服务端配置的资源站列表（DecoTV 的 /api/search/resources） */
+    public void resources(final Cb<JSONArray> cb) {
+        authed("/api/search/resources", "GET", null, new RawCb() {
+            @Override
+            public void done(String body, String err) {
+                if (err != null) {
+                    postUi(cb, null, err);
+                    return;
+                }
+                try {
+                    postUi(cb, new JSONArray(body), null);
+                } catch (Exception e) {
+                    postUi(cb, null, "数据解析失败");
+                }
+            }
+        }, false);
+    }
+
+    /**
      * 豆瓣推荐（网页版「分类 + 筛选」使用的同源接口）。
      * 参数为空字符串表示不限；sort: T 综合 / U 近期热度 / S 高分优先。
      */

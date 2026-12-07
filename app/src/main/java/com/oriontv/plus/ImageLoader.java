@@ -38,7 +38,8 @@ public class ImageLoader {
         if (!dir.exists()) {
             dir.mkdirs();
         }
-        mem = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        mem = new LruCache<String, Bitmap>((int) Math.min(24L * 1024 * 1024,
+                Runtime.getRuntime().maxMemory() / 8)) {
             @Override
             protected int sizeOf(String key, Bitmap value) {
                 return value.getByteCount();
@@ -76,20 +77,23 @@ public class ImageLoader {
         pool.execute(new Runnable() {
             @Override
             public void run() {
-                final Bitmap bmp = loadSync(url, width);
-                if (bmp == null) {
-                    return;
-                }
-                mem.put(url, bmp);
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        Object tag = iv.getTag();
-                        if (url.equals(tag)) {
-                            iv.setImageBitmap(bmp);
-                        }
+                try {
+                    final Bitmap bmp = loadSync(url, width);
+                    if (bmp == null) {
+                        return;
                     }
-                });
+                    mem.put(url, bmp);
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Object tag = iv.getTag();
+                            if (url.equals(tag)) {
+                                iv.setImageBitmap(bmp);
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
             }
         });
     }
@@ -135,7 +139,7 @@ public class ImageLoader {
                 }
             }
             return b;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }

@@ -22,6 +22,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        CrashLog.install(this);
         prefs = new Prefs(this);
         api = new Api(this);
         images = new ImageLoader(this);

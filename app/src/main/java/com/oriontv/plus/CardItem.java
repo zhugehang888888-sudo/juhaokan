@@ -7,6 +7,7 @@ public class CardItem {
     public String badge = "";
     public String sub = "";
     public String source = "";
+    public String sourceName = "";
     public String id = "";
     public String searchTitle = "";
     public String year = "";
@@ -21,6 +22,7 @@ public class CardItem {
         c.title = v.title;
         c.poster = v.poster;
         c.source = v.source;
+        c.sourceName = v.sourceName;
         c.id = v.id;
         c.searchTitle = v.title;
         c.year = v.year;

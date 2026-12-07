@@ -55,6 +55,10 @@ public class SettingsActivity extends Activity {
     private View swClock;
     /** 订阅源列表弹窗，重开前先关旧的，避免叠层 */
     private AlertDialog sourcesDialog;
+    /** DecoTV 等增强服务端才有的信息入口 */
+    private View btnServerInfo;
+    private TextView valServerInfo;
+    private org.json.JSONObject serverConfig;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +75,15 @@ public class SettingsActivity extends Activity {
             @Override
             public void onClick(View v) {
                 startActivity(new android.content.Intent(SettingsActivity.this, ServersActivity.class));
+            }
+        });
+
+        btnServerInfo = findViewById(R.id.btnServerInfo);
+        valServerInfo = findViewById(R.id.valServerInfo);
+        btnServerInfo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showServerInfo();
             }
         });
 
@@ -223,6 +236,7 @@ public class SettingsActivity extends Activity {
                 + "：纯净聚合，去广告/线路测速/分类筛选；直播支持 m3u/txt 订阅源、默认订阅源、解码与播放内核切换、开机自启动；搜索支持拼音首字母。");
         refreshToggles();
         refreshServerSection();
+        refreshServerInfo();
         // 遥控器：收敛焦点到第一行可聚焦的设置项，避免落在输入框上或干脆没有焦点
         View firstRow = findViewById(R.id.btnServers);
         if (firstRow == null || firstRow.getVisibility() != View.VISIBLE) {
@@ -254,8 +268,93 @@ public class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshServerSection();
+        refreshServerInfo();
         // 账号可能刚被切换，订阅源数量等状态要按新账号刷新
         refreshToggles();
+    }
+
+    /**
+     * 拉取 /api/server-config：只有 DecoTV 这类增强服务端才会返回站点信息。
+     * 普通 MoonTV / MoonTVPlus 返回 404，此时隐藏「服务端信息」入口。
+     */
+    private void refreshServerInfo() {
+        if (btnServerInfo == null) {
+            return;
+        }
+        App.get().api().serverConfig(new Api.Cb<org.json.JSONObject>() {
+            @Override
+            public void done(org.json.JSONObject data, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                // DecoTV 的 server-config 带 AuthMode / PrivateLibraryEnabled 等字段；
+                // 普通 MoonTV / TV PLUS 只有 SiteName、StorageType、Version，需排除。
+                boolean deco = data != null && !data.optString("SiteName", "").isEmpty()
+                        && data.has("AuthMode");
+                if (!deco) {
+                    serverConfig = null;
+                    btnServerInfo.setVisibility(View.GONE);
+                    return;
+                }
+                serverConfig = data;
+                btnServerInfo.setVisibility(View.VISIBLE);
+                String name = data.optString("SiteName", "");
+                String ver = data.optString("Version", "");
+                if (valServerInfo != null) {
+                    valServerInfo.setText(ver.isEmpty() ? name : name + " " + ver);
+                }
+            }
+        });
+    }
+
+    /** 「服务端信息」弹窗：站点信息 + 资源站列表，仅增强服务端可用 */
+    private void showServerInfo() {
+        if (serverConfig == null) {
+            Ui.toast(this, "当前服务端没有提供站点信息");
+            return;
+        }
+        final StringBuilder sb = new StringBuilder();
+        sb.append("站点名称：").append(serverConfig.optString("SiteName", "-")).append("\n");
+        sb.append("服务端版本：").append(serverConfig.optString("Version", "-")).append("\n");
+        sb.append("认证方式：").append(serverConfig.optString("AuthMode", "-")).append("\n");
+        sb.append("存储方式：").append(serverConfig.optString("StorageType", "-")).append("\n");
+        sb.append("私有库：").append(serverConfig.optBoolean("PrivateLibraryEnabled", false) ? "已开启" : "未开启").append("\n");
+        String base = sb.toString();
+        final AlertDialog dlg = new AlertDialog.Builder(this, R.style.DarkDialog)
+                .setTitle("服务端信息")
+                .setMessage(base + "\n正在读取资源站…")
+                .setPositiveButton("关闭", null)
+                .create();
+        dlg.show();
+        App.get().api().resources(new Api.Cb<org.json.JSONArray>() {
+            @Override
+            public void done(org.json.JSONArray data, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                StringBuilder out = new StringBuilder(base);
+                if (err != null || data == null) {
+                    out.append("\n资源站：读取失败");
+                } else {
+                    int n = 0;
+                    StringBuilder names = new StringBuilder();
+                    for (int i = 0; i < data.length(); i++) {
+                        org.json.JSONObject o = data.optJSONObject(i);
+                        if (o == null || o.optBoolean("disabled", false)) {
+                            continue;
+                        }
+                        n++;
+                        if (names.length() > 0) {
+                            names.append("、");
+                        }
+                        names.append(o.optString("name", o.optString("key", "")));
+                    }
+                    out.append("\n资源站：").append(n).append(" 个\n");
+                    out.append(names);
+                }
+                dlg.setMessage(out.toString());
+            }
+        });
     }
 
     /** 开关类设置行：遥控器左右键等价于确认键切换 */

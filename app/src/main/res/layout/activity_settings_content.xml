@@ -126,6 +126,57 @@
                 android:src="@drawable/ic_chevron" />
         </LinearLayout>
 
+        <!-- 服务端信息：仅 DecoTV 等带 /api/server-config 的服务端显示 -->
+        <LinearLayout
+            android:id="@+id/btnServerInfo"
+            style="@style/SettingRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_source" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/SettingTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="服务端信息" />
+
+                <TextView
+                    style="@style/SettingSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="站点版本与资源站列表" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/valServerInfo"
+                style="@style/SettingValue"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="200dp"
+                android:text="" />
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="4dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_chevron" />
+        </LinearLayout>
+
         <!-- 未配置服务器时的新增表单 -->
         <LinearLayout
             android:id="@+id/serverSection"
