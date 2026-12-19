@@ -51,7 +51,6 @@
 | --- |
 | ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/12-live-sources.png) |
 
-> 截图中的海报、平台名称与节目名称均已做打码处理。
 
 ## 使用提示（电视 / 遥控器）
 
