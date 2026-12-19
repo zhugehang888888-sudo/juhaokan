@@ -35,8 +35,25 @@ public class LiveChannelAdapter extends RecyclerView.Adapter<LiveChannelAdapter.
     }
 
     public void setPlaying(int number) {
+        // 只刷新旧/新两条，避免整表重绑导致遥控器焦点丢失、换台按键失效
+        int oldPos = -1;
+        int newPos = -1;
+        for (int i = 0; i < items.size(); i++) {
+            int num = items.get(i).number;
+            if (num == playingNumber) {
+                oldPos = i;
+            }
+            if (num == number) {
+                newPos = i;
+            }
+        }
         playingNumber = number;
-        notifyDataSetChanged();
+        if (oldPos >= 0 && oldPos != newPos) {
+            notifyItemChanged(oldPos);
+        }
+        if (newPos >= 0) {
+            notifyItemChanged(newPos);
+        }
     }
 
     public List<LiveChannel> items() {

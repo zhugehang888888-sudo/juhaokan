@@ -31,6 +31,8 @@ public class LiveParser {
 
     private static final Pattern ATTR = Pattern.compile("([A-Za-z0-9_-]+)=\"([^\"]*)\"");
     private static final String DEFAULT_GROUP = "未分组";
+    /** 频道列表缓存有效期：10 分钟内直接复用，避免每次进直播都等 1905 这类慢源 */
+    private static final long CACHE_TTL_MS = 10 * 60 * 1000L;
 
     private static OkHttpClient http;
 
@@ -51,7 +53,7 @@ public class LiveParser {
         void done(List<LiveChannel> list, String err);
     }
 
-    /** 后台线程拉取并解析，回调在主线程 */
+    /** 后台线程拉取并解析，回调在主线程；成功后写入本地缓存 */
     public static void load(final String sourceName, final String url, final Cb cb) {
         new Thread(new Runnable() {
             @Override
@@ -66,6 +68,8 @@ public class LiveParser {
                     }
                     if (list.isEmpty()) {
                         err = "订阅源里没有解析到频道";
+                    } else {
+                        writeCache(url, body);
                     }
                 } catch (Exception e) {
                     err = "加载失败：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -80,6 +84,81 @@ public class LiveParser {
                 });
             }
         }).start();
+    }
+
+    /** 读取上次缓存的频道列表；没有缓存或已损坏时返回 null */
+    public static List<LiveChannel> cached(String url) {
+        try {
+            java.io.File f = cacheFile(url);
+            if (f == null || !f.exists() || f.length() <= 0) {
+                return null;
+            }
+            byte[] bytes = new byte[(int) f.length()];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int off = 0;
+            while (off < bytes.length) {
+                int n = in.read(bytes, off, bytes.length - off);
+                if (n <= 0) {
+                    break;
+                }
+                off += n;
+            }
+            in.close();
+            List<LiveChannel> list = parse(new String(bytes, 0, off, "UTF-8"));
+            return list.isEmpty() ? null : list;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** 缓存是否过期，过期时可在后台静默刷新，不阻塞界面 */
+    public static boolean cacheStale(String url) {
+        try {
+            java.io.File f = cacheFile(url);
+            return f == null || !f.exists()
+                    || System.currentTimeMillis() - f.lastModified() > CACHE_TTL_MS;
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    /** 后台刷新缓存，只写文件不回调，供下次进入直播时秒开 */
+    public static void refreshCache(final String url) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String body = fetch(url);
+                    if (body != null && !body.trim().isEmpty()) {
+                        writeCache(url, body);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }).start();
+    }
+
+    private static java.io.File cacheFile(String url) {
+        try {
+            java.io.File dir = App.get().getCacheDir();
+            String key = Integer.toHexString(url.hashCode()) + "_" + url.length();
+            return new java.io.File(dir, "live_" + key + ".txt");
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static void writeCache(String url, String body) {
+        try {
+            java.io.File f = cacheFile(url);
+            if (f == null || body == null || body.isEmpty() || body.length() > 4 * 1024 * 1024) {
+                return;
+            }
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            out.write(body.getBytes("UTF-8"));
+            out.close();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static String fetch(String url) throws IOException {

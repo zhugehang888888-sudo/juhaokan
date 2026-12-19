@@ -9,12 +9,9 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
-        // 国内镜像优先，海外网络可直接走 google / mavenCentral
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/public' }
-        google()
-        mavenCentral()
     }
 }
-rootProject.name = "Juhaokan"
+rootProject.name = "OrionTVPlus"
 include ':app'

@@ -28,6 +28,8 @@ public class Prefs {
     private static final String KEY_LIVE_DEFAULT = "livedefault";
     private static final String KEY_LIVE_PUSH = "livepushlist";
     private static final String KEY_LIVE_SCOPED = "livescope_v1";
+    /** 用户是否显式保存过订阅源列表（含清空）；只有真正写过才置 true */
+    private static final String KEY_LIVE_SOURCES_SET = "livesourcesset";
 
     private final SharedPreferences sp;
 
@@ -154,47 +156,10 @@ public class Prefs {
         // 老版本是全局单份数据：升级后归入首次访问到的账号，避免跨账号串数据
         if (!sp.getBoolean(KEY_LIVE_SCOPED, false)) {
             String legacy = sp.getString(legacyKey, "");
-            if (KEY_LIVE_SOURCES.equals(base) && !isBuiltinOwner()) {
-                // 归入非内置账号时，剔除内置预置源，避免内置源跟着账号跑到别的服务器
-                legacy = stripBuiltinSources(legacy);
-            }
             sp.edit().putString(key, legacy).putBoolean(KEY_LIVE_SCOPED, true).apply();
             return legacy;
         }
         return "";
-    }
-
-    private boolean isBuiltinOwner() {
-        ServerProfile p = liveOwner();
-        return p != null && p.builtin;
-    }
-
-    /** 从订阅源 JSON 中剔除内置预置源（按地址匹配） */
-    private String stripBuiltinSources(String json) {
-        if (json == null || json.isEmpty() || BuildConfig.LIVE_SOURCES == null
-                || BuildConfig.LIVE_SOURCES.isEmpty()) {
-            return json == null ? "" : json;
-        }
-        Set<String> builtinUrls = new HashSet<>();
-        for (String part : BuildConfig.LIVE_SOURCES.split(";")) {
-            int cut = part.indexOf('|');
-            if (cut > 0) {
-                builtinUrls.add(part.substring(cut + 1).trim());
-            }
-        }
-        try {
-            JSONArray arr = new JSONArray(json);
-            JSONArray out = new JSONArray();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && !builtinUrls.contains(o.optString("url", "").trim())) {
-                    out.put(o);
-                }
-            }
-            return out.toString();
-        } catch (Exception e) {
-            return json;
-        }
     }
 
     private void writeScoped(String base, String v) {
@@ -390,7 +355,22 @@ public class Prefs {
     }
 
     public void setLiveSources(String v) {
+        sp.edit().putBoolean(KEY_LIVE_SOURCES_SET, true).apply();
         writeScoped(KEY_LIVE_SOURCES, v);
+    }
+
+    /** 用户是否显式保存/清空过订阅源（readScoped 的迁移写键不算），用于避免内置源被自动写回 */
+    public boolean hasLocalLiveSources() {
+        return sp.getBoolean(KEY_LIVE_SOURCES_SET, false);
+    }
+
+    /** 内置预置订阅源是否已初始化过：用户删空后不再自动写回 */
+    public boolean liveSeeded() {
+        return sp.getBoolean("liveseeded", false);
+    }
+
+    public void setLiveSeeded(boolean v) {
+        sp.edit().putBoolean("liveseeded", v).apply();
     }
 
     /** 首页默认内容为直播 */

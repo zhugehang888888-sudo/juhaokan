@@ -51,7 +51,8 @@ public class LiveActivity extends Activity {
 
     private static final long AUTO_HIDE_MS = 5000;
     /** 单个源 5 秒还没起播就自动换源 */
-    private static final long PLAY_TIMEOUT_MS = 5000;
+    /** 起播超时：1234 这类源冷启动要 8~10 秒，太短会误判为失败并自动跳台 */
+    private static final long PLAY_TIMEOUT_MS = 15000;
     /** 自动换源/换台连续失败次数上限，避免死循环 */
     private static final int MAX_AUTO_SWITCH = 20;
 
@@ -92,8 +93,9 @@ public class LiveActivity extends Activity {
 
     private final List<LiveChannel> all = new ArrayList<>();
     private final Map<String, List<LiveChannel>> groups = new LinkedHashMap<>();
-    /** 记录每个频道地址是不是 HLS，避免每次换台都探测 */
-    private final Map<String, Boolean> hlsCache = new LinkedHashMap<>();
+    /** 当前是否按 HLS 起播、是否已尝试过用普通流回退 */
+    private boolean currentHls = false;
+    private boolean progressiveTried = false;
     private int playSeq = 0;
     private String currentGroup = "";
     private int currentIndex = -1;
@@ -276,6 +278,13 @@ public class LiveActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
+                // 没有扩展名的地址先按 HLS 起播；若失败，再按普通流试一次同一地址
+                LiveChannel c = currentChannel();
+                if (currentHls && !progressiveTried && c != null && !hasStreamExt(c.url)) {
+                    progressiveTried = true;
+                    startExo(c, false);
+                    return;
+                }
                 onSourceFailed();
             }
 
@@ -519,34 +528,6 @@ public class LiveActivity extends Activity {
 
     private void loadChannels() {
         List<LiveSource> sources = LiveSource.list(prefs);
-        // 内置订阅源只属于「启用中的内置账号」：切到别的账号或被停用后都不可见、不可用
-        ServerProfile owner = prefs.activeServer();
-        boolean builtinAllowed = owner != null && !owner.disabled && owner.builtin;
-        if (builtinAllowed && BuildConfig.LIVE_SOURCES != null
-                && !BuildConfig.LIVE_SOURCES.isEmpty()) {
-            // 内置版预置订阅源（名称|地址，分号分隔），第一个作为默认源
-            List<LiveSource> builtin = new ArrayList<>();
-            for (String part : BuildConfig.LIVE_SOURCES.split(";")) {
-                int cut = part.indexOf('|');
-                if (cut > 0) {
-                    builtin.add(new LiveSource(part.substring(0, cut), part.substring(cut + 1)));
-                }
-            }
-            if (!builtin.isEmpty()) {
-                if (sources.isEmpty()) {
-                    sources.addAll(builtin);
-                    LiveSource.save(prefs, sources);
-                    prefs.setLiveDefaultSource(builtin.get(0).url);
-                } else if (sameSourceSet(sources, builtin)
-                        && !sources.get(0).url.equals(builtin.get(0).url)) {
-                    // 老版本内置顺序（ysp/1234/1905）迁移为：1234 → 1905 → ysp
-                    sources.clear();
-                    sources.addAll(builtin);
-                    LiveSource.save(prefs, sources);
-                    prefs.setLiveDefaultSource(builtin.get(0).url);
-                }
-            }
-        }
         sourcesSig = prefs.liveSources();
         serverSig = prefs.activeServerId();
         // 服务端后台配置了直播源时自动同步过来，和自己添加的源一起展示
@@ -590,7 +571,21 @@ public class LiveActivity extends Activity {
         }
         currentSource = pickDefault(sources);
         refreshBars();
-        LiveParser.load(currentSource.name, currentSource.url, new LiveParser.Cb() {
+        // 有缓存先用缓存秒开（1905 首次拉列表要十几秒），缓存在后台静默刷新
+        final String srcName = currentSource.name;
+        final String srcUrl = currentSource.url;
+        List<LiveChannel> cached = LiveParser.cached(srcUrl);
+        if (cached != null) {
+            for (LiveChannel c : cached) {
+                c.sourceName = srcName == null ? "" : srcName;
+            }
+            build(cached, null);
+            if (LiveParser.cacheStale(srcUrl)) {
+                LiveParser.refreshCache(srcUrl);
+            }
+            return;
+        }
+        LiveParser.load(srcName, srcUrl, new LiveParser.Cb() {
             @Override
             public void done(List<LiveChannel> list, String err) {
                 if (isFinishing()) {
@@ -774,6 +769,10 @@ public class LiveActivity extends Activity {
         channelAdapter.setPlaying(c.number);
         chromeVisible = true;
         updateChrome();
+        // 换台后列表重绑可能丢焦点，面板开着时把焦点拉回当前频道，保证遥控器还能继续换台
+        if (panelVisible) {
+            focusPlayingChannel();
+        }
         resetAutoHide();
     }
 
@@ -807,6 +806,7 @@ public class LiveActivity extends Activity {
         loading.setVisibility(View.VISIBLE);
         cancelPlayTimeout();
         playSeq++;
+        progressiveTried = false;
         lastChannel = c;
         updateChannelSourceBar();
         if (prefs.liveKernel() == 1) {
@@ -888,46 +888,38 @@ public class LiveActivity extends Activity {
         liveCastValue.setText(n == null || n.isEmpty() ? "未投屏" : n);
     }
 
+    /**
+     * 起播：没有明确文件后缀的地址（如 1234 的 /608807420）默认按 HLS 处理，
+     * 不再先发一次探测请求，避免冷启动时多等 4~10 秒甚至因超时误判为普通流。
+     */
     private void playWithExo(final LiveChannel c) {
         if (player == null || http == null) {
             initPlayer();
         }
-        final String url = c.url == null ? "" : c.url;
-        String lower = url.toLowerCase(Locale.US);
-        if (lower.contains(".m3u8") || lower.contains("m3u8?")) {
-            startExo(c, true);
-            return;
+        startExo(c, !hasStreamExt(c.url));
+    }
+
+    /** 地址是否带明确的点播/普通流后缀（这类不用按 HLS 起播） */
+    private static boolean hasStreamExt(String url) {
+        if (url == null) {
+            return false;
         }
-        Boolean cached = hlsCache.get(url);
-        if (cached != null) {
-            startExo(c, cached);
-            return;
+        String u = url.toLowerCase(Locale.US);
+        int q = u.indexOf('?');
+        if (q >= 0) {
+            u = u.substring(0, q);
         }
-        // 有些订阅源地址没有 .m3u8 后缀（例如 1234 源的 .../608807420），先探测它实际返回什么
-        final int seq = playSeq;
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final Boolean hls = probeHls(url);
-                handler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (seq != playSeq || isFinishing() || player == null) {
-                            return;
-                        }
-                        boolean useHls = hls != null && hls;
-                        hlsCache.put(url, useHls);
-                        startExo(c, useHls);
-                    }
-                });
-            }
-        }).start();
+        return u.endsWith(".mp4") || u.endsWith(".flv") || u.endsWith(".ts")
+                || u.endsWith(".mkv") || u.endsWith(".avi") || u.endsWith(".mp3")
+                || u.startsWith("rtmp") || u.startsWith("rtsp")
+                || u.startsWith("udp") || u.startsWith("rtp");
     }
 
     private void startExo(LiveChannel c, boolean hls) {
         if (player == null) {
             return;
         }
+        currentHls = hls;
         MediaItem item = MediaItem.fromUri(c.url);
         MediaSource source = hls
                 ? new HlsMediaSource.Factory(http).createMediaSource(item)
@@ -936,43 +928,6 @@ public class LiveActivity extends Activity {
         player.prepare();
         player.setPlayWhenReady(true);
         armPlayTimeout();
-    }
-
-    /** 探测地址返回的是不是 HLS 播放列表（跟随跳转后看 Content-Type / 内容头部） */
-    private static Boolean probeHls(String url) {
-        java.net.HttpURLConnection conn = null;
-        try {
-            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(4000);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12)");
-            String ct = conn.getContentType();
-            if (ct != null && ct.toLowerCase(Locale.US).contains("mpegurl")) {
-                return Boolean.TRUE;
-            }
-            java.net.URL finalUrl = conn.getURL();
-            if (finalUrl != null && finalUrl.toString().toLowerCase(Locale.US).contains(".m3u8")) {
-                return Boolean.TRUE;
-            }
-            java.io.InputStream in = conn.getInputStream();
-            byte[] buf = new byte[1024];
-            int n = in.read(buf);
-            in.close();
-            if (n > 0) {
-                String head = new String(buf, 0, n, "UTF-8").trim();
-                if (head.startsWith("#EXTM3U") || head.contains("#EXTINF")) {
-                    return Boolean.TRUE;
-                }
-            }
-            return Boolean.FALSE;
-        } catch (Throwable e) {
-            return null;
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
     }
 
     private void playWithSystem(LiveChannel c) {
@@ -1432,6 +1387,11 @@ public class LiveActivity extends Activity {
         // 各品牌电视/机顶盒遥控器的「菜单」键，统一跳到下方工具栏
         if (isMenuKey(keyCode)) {
             focusBottomBar();
+            return true;
+        }
+        // 面板开着但焦点丢了（列表重绑、点击空白等）时，按键先把焦点拉回当前频道
+        if (panelVisible && isNavKey(keyCode) && getCurrentFocus() == null) {
+            focusPlayingChannel();
             return true;
         }
         switch (keyCode) {

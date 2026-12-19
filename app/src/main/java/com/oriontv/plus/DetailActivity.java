@@ -60,6 +60,8 @@ public class DetailActivity extends Activity {
 
     private int autoIndex = -1;
     private int autoTime = 0;
+    /** 回看续播进度（秒），只在首次播放“上次那一集”时使用，用完清零 */
+    private int resumeTime = 0;
 
     private SourceAdapter sourceAdapter;
     private EpisodeAdapter episodeAdapter;
@@ -147,7 +149,7 @@ public class DetailActivity extends Activity {
                     }
                     return;
                 }
-                startMini(Math.max(0, selectedEpisode), 0);
+                startMini(Math.max(0, selectedEpisode), takeResumePos(selectedEpisode));
             }
         });
         findViewById(R.id.btnFull).setOnClickListener(new View.OnClickListener() {
@@ -158,7 +160,7 @@ public class DetailActivity extends Activity {
                     return;
                 }
                 int idx = Math.max(0, selectedEpisode);
-                int pos = 0;
+                int pos = takeResumePos(idx);
                 boolean shared = false;
                 if (miniActive && mini != null) {
                     idx = miniIndex;
@@ -664,14 +666,26 @@ public class DetailActivity extends Activity {
         autoPlayDone = true;
         int idx = Math.min(autoIndex, Math.max(0, current.episodes.size() - 1));
         selectedEpisode = idx;
+        resumeTime = Math.max(0, autoTime);
         List<String> labels = new ArrayList<>();
         for (int i = 0; i < current.episodes.size(); i++) {
             labels.add(current.episodeLabel(i));
         }
         episodeAdapter.setItems(labels, idx);
         updateEpisodeHeight();
-        Ui.toast(this, "已定位到上次观看的第" + (idx + 1) + "集，按「播放」继续");
+        Ui.toast(this, "已定位到上次观看的第" + (idx + 1) + "集"
+                + (resumeTime > 0 ? " " + Ui.time(resumeTime * 1000L) : "") + "，按「播放」继续");
         findViewById(R.id.btnPlay).requestFocus();
+    }
+
+    /** 回看续播：只有首次播放“上次那一集”时带上次进度，之后清零，避免续播位置串集 */
+    private int takeResumePos(int index) {
+        if (resumeTime > 0 && index == autoIndex) {
+            int p = resumeTime;
+            resumeTime = 0;
+            return p;
+        }
+        return 0;
     }
 
     private void play(int index) {
@@ -680,7 +694,7 @@ public class DetailActivity extends Activity {
             return;
         }
         autoPlayDone = true;
-        startMini(index, 0);
+        startMini(index, takeResumePos(index));
     }
 
     /** 在左侧画报区域小窗播放（优先复用共享播放器，避免重新缓冲） */
