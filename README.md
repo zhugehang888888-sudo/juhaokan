@@ -17,7 +17,6 @@
 > 在登录页填写地址与账号即可使用。
 
 
-
 ## 下载
 
 
@@ -100,7 +99,7 @@
 
 | --- |
 
-| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/12-live-sources.png) |
+| ![](https://cdn.jsdelivr.net/gh/zhugehang888888-sudo/juhaokan@main/docs/screenshots/12-live-sources.png) 
 
 
 
