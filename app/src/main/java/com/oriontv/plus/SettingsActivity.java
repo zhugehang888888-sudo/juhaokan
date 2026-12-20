@@ -281,6 +281,13 @@ public class SettingsActivity extends Activity {
         if (btnServerInfo == null) {
             return;
         }
+        // 内置服务器被停用或还没有可用服务器时，跳过请求，避免空地址导致崩溃
+        String srv = prefs.server();
+        if (srv == null || srv.trim().isEmpty()) {
+            serverConfig = null;
+            btnServerInfo.setVisibility(View.GONE);
+            return;
+        }
         App.get().api().serverConfig(new Api.Cb<org.json.JSONObject>() {
             @Override
             public void done(org.json.JSONObject data, String err) {

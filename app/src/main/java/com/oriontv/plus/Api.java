@@ -77,9 +77,22 @@ public class Api {
         return null;
     }
 
+    /** 服务器地址是否是可用的 http(s) 地址，避免账号被停用/未配置时 OkHttp 抛异常崩溃 */
+    private static boolean validServer(String s) {
+        if (s == null) {
+            return false;
+        }
+        String u = s.trim().toLowerCase(Locale.US);
+        return u.startsWith("http://") || u.startsWith("https://");
+    }
+
     public void login(final String server, final String user, final String pass, final Cb<Boolean> cb) {
         prefs.setServer(server);
         prefs.setAccount(user, pass);
+        if (!validServer(prefs.server())) {
+            postUi(cb, false, "请先填写正确的服务器地址");
+            return;
+        }
         JSONObject body = new JSONObject();
         try {
             body.put("username", user);
@@ -116,6 +129,9 @@ public class Api {
 
     /** 同步登录，供 401 自动续期使用 */
     private boolean loginBlocking() {
+        if (!validServer(prefs.server())) {
+            return false;
+        }
         JSONObject body = new JSONObject();
         try {
             body.put("username", prefs.user());
@@ -151,6 +167,12 @@ public class Api {
 
     private void authed(final String path, final String method, final JSONObject body,
                         final RawCb cb, final boolean retried) {
+        if (!validServer(prefs.server())) {
+            if (cb != null) {
+                cb.done(null, "当前没有可用的服务器，请先在设置中启用或添加服务器");
+            }
+            return;
+        }
         Request.Builder b = new Request.Builder()
                 .url(prefs.server() + path)
                 .header("Cookie", prefs.cookie())
