@@ -622,7 +622,7 @@ public class PlayerActivity extends Activity {
             handler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    if (!isFinishing()) {
+                    if (!isFinishing() && !isDestroyed()) {
                         openSourceMenu(true);
                     }
                 }
@@ -1545,12 +1545,16 @@ public class PlayerActivity extends Activity {
     }
 
     private void testSources() {
+        if (pool.isShutdown() || isFinishing() || isDestroyed()) {
+            return;
+        }
         for (int i = 0; i < sources.size(); i++) {
             final VideoItem v = sources.get(i);
             if (v.episodes.isEmpty()) {
                 continue;
             }
             final int pos = i;
+            try {
             pool.execute(new Runnable() {
                 @Override
                 public void run() {
@@ -1558,7 +1562,7 @@ public class PlayerActivity extends Activity {
                     handler.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (!menuOpen() || pos >= sourceMenuItems.size()) {
+                            if (isFinishing() || isDestroyed() || !menuOpen() || pos >= sourceMenuItems.size()) {
                                 return;
                             }
                             // 测速回填只更新数值，不整体重建列表，避免面板焦点丢失
@@ -1594,6 +1598,9 @@ public class PlayerActivity extends Activity {
                     });
                 }
             });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                return;
+            }
         }
     }
 

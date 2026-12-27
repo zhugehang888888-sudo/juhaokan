@@ -537,7 +537,7 @@ public class LiveActivity extends Activity {
             App.get().api().liveSources(new Api.Cb<List<LiveSource>>() {
                 @Override
                 public void done(List<LiveSource> data, String err) {
-                    if (isFinishing()) {
+                    if (isFinishing() || isDestroyed()) {
                         return;
                     }
                     if (data != null) {
@@ -588,7 +588,7 @@ public class LiveActivity extends Activity {
         LiveParser.load(srcName, srcUrl, new LiveParser.Cb() {
             @Override
             public void done(List<LiveChannel> list, String err) {
-                if (isFinishing()) {
+                if (isFinishing() || isDestroyed()) {
                     return;
                 }
                 build(list, err);
@@ -819,7 +819,7 @@ public class LiveActivity extends Activity {
     /** 起播 5 秒超时 + 播放出错时：先换同频道下一个源，没有源就换下一个频道 */
     private void onSourceFailed() {
         cancelPlayTimeout();
-        if (isFinishing()) {
+        if (isFinishing() || isDestroyed()) {
             return;
         }
         LiveChannel c = currentChannel();

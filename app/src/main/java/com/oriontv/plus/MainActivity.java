@@ -429,7 +429,7 @@ public class MainActivity extends Activity {
         App.get().api().login(prefs.server(), prefs.user(), prefs.pass(), new Api.Cb<Boolean>() {
             @Override
             public void done(Boolean ok, String err) {
-                if (isFinishing()) {
+                if (isFinishing() || isDestroyed()) {
                     return;
                 }
                 loading.setVisibility(View.GONE);
@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
     private final Runnable connectRetry = new Runnable() {
         @Override
         public void run() {
-            if (!isFinishing() && !App.get().api().authed()) {
+            if (!isFinishing() && !isDestroyed() && !App.get().api().authed()) {
                 autoConnect(false);
             }
         }
@@ -1243,7 +1243,7 @@ public class MainActivity extends Activity {
     }
 
     private void onList(int seq, boolean first, List<VideoItem> data, String err) {
-        if (seq != requestSeq) {
+        if (isFinishing() || isDestroyed() || seq != requestSeq) {
             return;
         }
         loadingMore = false;
@@ -1320,7 +1320,7 @@ public class MainActivity extends Activity {
         App.get().api().playRecords(new Api.Cb<JSONObject>() {
             @Override
             public void done(JSONObject data, String err) {
-                if (seq != requestSeq) {
+                if (isFinishing() || isDestroyed() || seq != requestSeq) {
                     return;
                 }
                 loading.setVisibility(View.GONE);
@@ -1390,7 +1390,7 @@ public class MainActivity extends Activity {
         App.get().api().favorites(new Api.Cb<JSONObject>() {
             @Override
             public void done(JSONObject data, String err) {
-                if (seq != requestSeq) {
+                if (isFinishing() || isDestroyed() || seq != requestSeq) {
                     return;
                 }
                 loading.setVisibility(View.GONE);

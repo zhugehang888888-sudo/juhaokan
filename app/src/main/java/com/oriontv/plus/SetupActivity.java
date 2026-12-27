@@ -89,6 +89,9 @@ public class SetupActivity extends Activity {
         App.get().api().login(s, u, p, new Api.Cb<Boolean>() {
             @Override
             public void done(Boolean ok, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 btn.setEnabled(true);
                 if (ok != null && ok) {
                     status.setText("登录成功");

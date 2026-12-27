@@ -308,6 +308,9 @@ public class ServersActivity extends Activity {
         App.get().api().login(p.url, p.user, p.pass, new Api.Cb<Boolean>() {
             @Override
             public void done(Boolean ok, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 if (ok != null && ok) {
                     Ui.toast(ServersActivity.this, "已切换到 " + p.displayName());
                 } else {

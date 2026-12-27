@@ -515,7 +515,7 @@ public class SettingsActivity extends Activity {
             App.get().api().liveSources(new Api.Cb<List<LiveSource>>() {
                 @Override
                 public void done(List<LiveSource> data, String err) {
-                    if (data == null || isFinishing()) {
+                    if (data == null || isFinishing() || isDestroyed()) {
                         return;
                     }
                     LiveSource.savePush(prefs, data);
@@ -1089,6 +1089,9 @@ public class SettingsActivity extends Activity {
         App.get().api().login(s, u, p, new Api.Cb<Boolean>() {
             @Override
             public void done(Boolean ok, String err) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
                 if (ok != null && ok) {
                     status.setText("登录成功，配置已保存");
                     refreshServerSection();

@@ -47,6 +47,7 @@ public class DetailActivity extends Activity {
     private final Api api = App.get().api();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
+    private volatile boolean destroyed;
 
     private final List<SourceEntry> entries = new ArrayList<>();
     private VideoItem current;
@@ -337,6 +338,9 @@ public class DetailActivity extends Activity {
         api.detail(source, id, new Api.Cb<VideoItem>() {
             @Override
             public void done(VideoItem data, String err) {
+                if (destroyed || isFinishing() || isDestroyed()) {
+                    return;
+                }
                 if (err != null || data == null || data.episodes.isEmpty()) {
                     String title = getIntent().getStringExtra(EXTRA_TITLE);
                     if (title != null && !title.isEmpty()) {
@@ -384,6 +388,10 @@ public class DetailActivity extends Activity {
         api.search(title, new Api.Cb<List<VideoItem>>() {
             @Override
             public void done(List<VideoItem> data, String err) {
+                // 页面已关闭（例如返回后进入直播）时搜索回调仍可能到达，必须丢弃，否则会操作已销毁的视图和已关闭的线程池
+                if (destroyed || isFinishing() || isDestroyed()) {
+                    return;
+                }
                 showLoading(false);
                 if (err != null) {
                     if (!retried) {
@@ -391,7 +399,7 @@ public class DetailActivity extends Activity {
                         main.postDelayed(new Runnable() {
                             @Override
                             public void run() {
-                                if (!isFinishing() && !isDestroyed()) {
+                                if (!destroyed && !isFinishing() && !isDestroyed()) {
                                     searchSources(retryTitle, year, true);
                                 }
                             }
@@ -463,7 +471,7 @@ public class DetailActivity extends Activity {
                         main.postDelayed(new Runnable() {
                             @Override
                             public void run() {
-                                if (!isFinishing() && !isDestroyed()) {
+                                if (!destroyed && !isFinishing() && !isDestroyed()) {
                                     searchSources(retryTitle, year, true);
                                 }
                             }
@@ -572,7 +580,7 @@ public class DetailActivity extends Activity {
     }
 
     private void startTests() {
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() || destroyed || isFinishing() || isDestroyed() || pool.isShutdown()) {
             return;
         }
         final AtomicInteger left = new AtomicInteger(entries.size());
@@ -581,23 +589,32 @@ public class DetailActivity extends Activity {
             e.testing = true;
             e.result = null;
             final int pos = i;
-            pool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    final SourceTester.Result r = SourceTester.test(e.item.episodes.get(0));
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            e.result = r;
-                            e.testing = false;
-                            sourceAdapter.notifyItemChanged(pos);
-                            if (left.decrementAndGet() == 0) {
-                                onAllTested();
+            try {
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final SourceTester.Result r = SourceTester.test(e.item.episodes.get(0));
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (destroyed || isFinishing() || isDestroyed()) {
+                                    return;
+                                }
+                                e.result = r;
+                                e.testing = false;
+                                sourceAdapter.notifyItemChanged(pos);
+                                if (left.decrementAndGet() == 0) {
+                                    onAllTested();
+                                }
                             }
-                        }
-                    });
-                }
-            });
+                        });
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                // 线程池随页面销毁而关闭，忽略迟到的测速任务
+                e.testing = false;
+                return;
+            }
         }
         sourceAdapter.notifyDataSetChanged();
     }
@@ -855,6 +872,9 @@ public class DetailActivity extends Activity {
         api.favorites(new Api.Cb<JSONObject>() {
             @Override
             public void done(JSONObject data, String err) {
+                if (destroyed || isFinishing() || isDestroyed()) {
+                    return;
+                }
                 if (current == null || !key.equals(current.key())) {
                     return;
                 }
@@ -948,6 +968,8 @@ public class DetailActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        destroyed = true;
+        main.removeCallbacksAndMessages(null);
         pool.shutdownNow();
         // 若播放器已交给全屏 Activity，此处不释放，由全屏返回后再由本页释放
         if (!launchingFullscreen && mini != null) {

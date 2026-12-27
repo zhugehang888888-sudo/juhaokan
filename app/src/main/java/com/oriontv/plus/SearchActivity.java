@@ -440,7 +440,7 @@ public class SearchActivity extends Activity {
             App.get().api().search(q, new Api.Cb<List<VideoItem>>() {
                 @Override
                 public void done(List<VideoItem> data, String err) {
-                    if (seq != searchSeq) {
+                    if (isFinishing() || isDestroyed() || seq != searchSeq) {
                         return;
                     }
                     renderResults(q, data, err, false, focusResults, null);
@@ -470,7 +470,7 @@ public class SearchActivity extends Activity {
                     return;
                 }
                 rendered[0] = true;
-                if (seq == searchSeq) {
+                if (!isFinishing() && !isDestroyed() && seq == searchSeq) {
                     renderResults(q, all, firstError[0], true, focusResults, seeds);
                 }
             }
@@ -478,7 +478,7 @@ public class SearchActivity extends Activity {
         final Api.Cb<List<VideoItem>> cb = new Api.Cb<List<VideoItem>>() {
             @Override
             public void done(List<VideoItem> data, String err) {
-                if (seq != searchSeq) {
+                if (isFinishing() || isDestroyed() || seq != searchSeq) {
                     return;
                 }
                 if (data != null) {
@@ -657,6 +657,9 @@ public class SearchActivity extends Activity {
 
     private void renderResults(String q, List<VideoItem> data, String err,
                                boolean pinyin, boolean focusResults, List<String> seeds) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
         loading.setVisibility(View.GONE);
         if (err != null && (data == null || data.isEmpty())) {
             hint.setText(err);
