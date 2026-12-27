@@ -306,7 +306,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (BuildConfig.BUILT_IN_SERVER && !App.get().api().authed()) {
-                    autoConnect();
+                    autoConnect(true);
                 }
             }
         });
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
             if (App.get().api().authed()) {
                 loadFirst();
             } else {
-                autoConnect();
+                autoConnect(false);
             }
         } else if (prefs.configured()) {
             loadFirst();
@@ -407,12 +407,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 内置版：启动自动登录，无需手输账号 */
-    private void autoConnect() {
+    /** 内置版：启动自动登录，无需手输账号；userRetry=true 表示用户主动点击重试 */
+    private void autoConnect(boolean userRetry) {
+        clockHandler.removeCallbacks(connectRetry);
+        if (!userRetry && App.get().api().autoLoginBlocked()) {
+            // 账号密码被拒绝或登录被限流时不再自动发登录请求，避免继续触发服务端 429 封禁
+            loading.setVisibility(View.GONE);
+            adapter.setItems(new ArrayList<CardItem>());
+            emptyText.setText("连接服务器失败：" + App.get().api().lastLoginMessage() + "\n按 OK 重试");
+            emptyText.setFocusable(true);
+            emptyText.setBackgroundResource(R.drawable.bg_btn);
+            emptyText.setPadding(Ui.dp(MainActivity.this, 26), Ui.dp(MainActivity.this, 14),
+                    Ui.dp(MainActivity.this, 26), Ui.dp(MainActivity.this, 14));
+            emptyText.setVisibility(View.VISIBLE);
+            emptyText.requestFocus();
+            return;
+        }
         loading.setVisibility(View.VISIBLE);
         emptyText.setVisibility(View.GONE);
         emptyText.setFocusable(false);
-        clockHandler.removeCallbacks(connectRetry);
         App.get().api().login(prefs.server(), prefs.user(), prefs.pass(), new Api.Cb<Boolean>() {
             @Override
             public void done(Boolean ok, String err) {
@@ -424,15 +437,18 @@ public class MainActivity extends Activity {
                     loadFirst();
                     return;
                 }
+                boolean retry = !App.get().api().autoLoginBlocked();
                 adapter.setItems(new ArrayList<CardItem>());
-                emptyText.setText("连接服务器失败：" + err + "\n按 OK 重试（8 秒后自动重试）");
+                emptyText.setText("连接服务器失败：" + err + (retry ? "\n按 OK 重试（8 秒后自动重试）" : "\n按 OK 重试"));
                 emptyText.setFocusable(true);
                 emptyText.setBackgroundResource(R.drawable.bg_btn);
                 emptyText.setPadding(Ui.dp(MainActivity.this, 26), Ui.dp(MainActivity.this, 14),
                         Ui.dp(MainActivity.this, 26), Ui.dp(MainActivity.this, 14));
                 emptyText.setVisibility(View.VISIBLE);
                 emptyText.requestFocus();
-                clockHandler.postDelayed(connectRetry, 8000);
+                if (retry) {
+                    clockHandler.postDelayed(connectRetry, 8000);
+                }
             }
         });
     }
@@ -441,7 +457,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!isFinishing() && !App.get().api().authed()) {
-                autoConnect();
+                autoConnect(false);
             }
         }
     };

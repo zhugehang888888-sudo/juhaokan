@@ -39,6 +39,16 @@ public class Api {
     private final Prefs prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    /** 自动续期登录状态：并发 401 只发起一次登录，失败后暂停自动重试，避免触发服务端登录限流（HTTP 429） */
+    private final Object loginLock = new Object();
+    private boolean reloginRunning;
+    private boolean reloginResult;
+    private boolean autoReloginDisabled;
+    private long reloginCooldownUntil;
+    private volatile String banServer = "";
+    private volatile long banUntil;
+    private volatile String lastLoginError;
+
     public Api(Context c) {
         prefs = App.get().prefs();
         http = new OkHttpClient.Builder()
@@ -86,6 +96,96 @@ public class Api {
         return u.startsWith("http://") || u.startsWith("https://");
     }
 
+    private static String parseServerError(String text) {
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        try {
+            String e = new JSONObject(text).optString("error", "").trim();
+            return e.isEmpty() ? null : e;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static long parseRetryAfterSeconds(String value) {
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Long.parseLong(value.trim()));
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    private static String formatWait(long ms) {
+        long sec = Math.max(1, (ms + 999) / 1000);
+        if (sec < 60) {
+            return sec + " 秒";
+        }
+        long min = (sec + 59) / 60;
+        if (min < 60) {
+            return min + " 分钟";
+        }
+        return ((min + 59) / 60) + " 小时";
+    }
+
+    /** 服务端 fail2ban 返回的 429 文案统一整理成带等待时间的提示 */
+    private static String banMessage(String serverMsg, long ms) {
+        String msg = serverMsg == null ? "" : serverMsg.trim();
+        if (msg.endsWith("请稍后再试")) {
+            msg = msg.substring(0, msg.length() - "请稍后再试".length()).trim();
+        }
+        if (msg.endsWith("，") || msg.endsWith(",")) {
+            msg = msg.substring(0, msg.length() - 1).trim();
+        }
+        if (msg.isEmpty()) {
+            msg = "登录失败次数过多";
+        }
+        return msg + "，请约 " + formatWait(ms) + "后再试";
+    }
+
+    private boolean isBannedNow(String server) {
+        return banUntil > System.currentTimeMillis() && server != null && server.equals(banServer);
+    }
+
+    private void markBannedLocked(String server, long ms) {
+        if (server == null) {
+            return;
+        }
+        banServer = server;
+        banUntil = System.currentTimeMillis() + Math.max(1000L, ms);
+    }
+
+    private void resetLoginStateLocked() {
+        autoReloginDisabled = false;
+        reloginCooldownUntil = 0;
+        banServer = "";
+        banUntil = 0;
+        lastLoginError = null;
+    }
+
+    /** 自动重登是否已暂停（密码错误或登录被限流），用于避免后台反复尝试把当前 IP 刷进服务端 fail2ban */
+    public boolean autoLoginBlocked() {
+        synchronized (loginLock) {
+            return autoReloginDisabled || System.currentTimeMillis() < reloginCooldownUntil
+                    || isBannedNow(prefs.server());
+        }
+    }
+
+    /** 最近一次登录失败原因（用于界面提示） */
+    public String lastLoginMessage() {
+        String s = lastLoginError;
+        if (s != null && !s.isEmpty()) {
+            return s;
+        }
+        if (isBannedNow(prefs.server())) {
+            return "登录失败次数过多，请约 " + formatWait(banUntil - System.currentTimeMillis()) + "后再试";
+        }
+        return "登录已失效，请重新登录";
+    }
+
     public void login(final String server, final String user, final String pass, final Cb<Boolean> cb) {
         prefs.setServer(server);
         prefs.setAccount(user, pass);
@@ -93,6 +193,7 @@ public class Api {
             postUi(cb, false, "请先填写正确的服务器地址");
             return;
         }
+        final String base = prefs.server();
         JSONObject body = new JSONObject();
         try {
             body.put("username", user);
@@ -100,7 +201,7 @@ public class Api {
         } catch (Exception ignored) {
         }
         Request req = new Request.Builder()
-                .url(prefs.server() + "/api/login")
+                .url(base + "/api/login")
                 .post(RequestBody.create(JSON_TYPE, body.toString()))
                 .build();
         http.newCall(req).enqueue(new Callback() {
@@ -111,9 +212,29 @@ public class Api {
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
+                int code = response.code();
+                String retryAfter = response.header("Retry-After");
                 String text = response.body() != null ? response.body().string() : "";
+                if (code == 429) {
+                    long sec = parseRetryAfterSeconds(retryAfter);
+                    long ms = sec > 0 ? sec * 1000L : 60_000L;
+                    lastLoginError = banMessage(parseServerError(text), ms);
+                    synchronized (loginLock) {
+                        markBannedLocked(base, ms);
+                    }
+                    postUi(cb, false, lastLoginError);
+                    return;
+                }
                 if (!response.isSuccessful()) {
-                    postUi(cb, false, "登录失败：HTTP " + response.code());
+                    String msg = parseServerError(text);
+                    lastLoginError = msg != null ? msg : "登录失败：HTTP " + code;
+                    synchronized (loginLock) {
+                        // 账号或密码被服务端拒绝时暂停后台自动重登，避免继续累计失败次数
+                        if (code == 400 || code == 401 || code == 403) {
+                            autoReloginDisabled = true;
+                        }
+                    }
+                    postUi(cb, false, lastLoginError);
                     return;
                 }
                 boolean ok = text.contains("\"ok\":true") || text.contains("\"ok\": true");
@@ -122,38 +243,98 @@ public class Api {
                     prefs.setCookie(cookie);
                 }
                 prefs.setConfigured(ok && !prefs.cookie().isEmpty());
-                postUi(cb, ok, ok ? null : "账号或密码错误");
+                if (ok && !prefs.cookie().isEmpty()) {
+                    synchronized (loginLock) {
+                        resetLoginStateLocked();
+                    }
+                    postUi(cb, true, null);
+                } else {
+                    String msg = parseServerError(text);
+                    lastLoginError = msg != null ? msg : "账号或密码错误";
+                    postUi(cb, false, lastLoginError);
+                }
             }
         });
     }
 
-    /** 同步登录，供 401 自动续期使用 */
+    /** 同步登录，供 401 自动续期使用（单飞 + 失败退避，防止并发重登触发 /api/login 的 429 封禁） */
     private boolean loginBlocking() {
         if (!validServer(prefs.server())) {
             return false;
         }
-        JSONObject body = new JSONObject();
-        try {
-            body.put("username", prefs.user());
-            body.put("password", prefs.pass());
-        } catch (Exception ignored) {
+        final String server = prefs.server();
+        synchronized (loginLock) {
+            if (autoReloginDisabled || System.currentTimeMillis() < reloginCooldownUntil
+                    || isBannedNow(server)) {
+                return false;
+            }
+            if (reloginRunning) {
+                try {
+                    loginLock.wait(30000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return reloginResult;
+            }
+            reloginRunning = true;
         }
-        Request req = new Request.Builder()
-                .url(prefs.server() + "/api/login")
-                .post(RequestBody.create(JSON_TYPE, body.toString()))
-                .build();
+        boolean ok = false;
+        boolean rejected = false;
         try {
+            JSONObject body = new JSONObject();
+            try {
+                body.put("username", prefs.user());
+                body.put("password", prefs.pass());
+            } catch (Exception ignored) {
+            }
+            Request req = new Request.Builder()
+                    .url(server + "/api/login")
+                    .post(RequestBody.create(JSON_TYPE, body.toString()))
+                    .build();
             Response r = http.newCall(req).execute();
+            int code = r.code();
+            String retryAfter = r.header("Retry-After");
             String txt = r.body() != null ? r.body().string() : "";
+            if (code == 429) {
+                long sec = parseRetryAfterSeconds(retryAfter);
+                long ms = sec > 0 ? sec * 1000L : 60_000L;
+                lastLoginError = banMessage(parseServerError(txt), ms);
+                synchronized (loginLock) {
+                    markBannedLocked(server, ms);
+                }
+                return false;
+            }
+            if (code == 400 || code == 401 || code == 403) {
+                rejected = true;
+                String msg = parseServerError(txt);
+                if (msg != null) {
+                    lastLoginError = msg;
+                }
+            }
             String cookie = cookieFrom(r);
-            if (cookie != null) {
+            if (cookie != null && !cookie.isEmpty()) {
                 prefs.setCookie(cookie);
             }
-            return r.isSuccessful() && (txt.contains("\"ok\":true") || !prefs.cookie().isEmpty());
+            ok = r.isSuccessful() && (txt.contains("\"ok\":true") || txt.contains("\"ok\": true"))
+                    && !prefs.cookie().isEmpty();
         } catch (Exception e) {
             Log.w(TAG, "relogin failed", e);
-            return false;
+            ok = false;
+        } finally {
+            synchronized (loginLock) {
+                reloginRunning = false;
+                reloginResult = ok;
+                if (ok) {
+                    resetLoginStateLocked();
+                } else if (rejected) {
+                    autoReloginDisabled = true;
+                } else if (!isBannedNow(server)) {
+                    reloginCooldownUntil = System.currentTimeMillis() + 15000L;
+                }
+                loginLock.notifyAll();
+            }
         }
+        return ok;
     }
 
     public interface RawCb {
@@ -200,7 +381,16 @@ public class Api {
                         return;
                     }
                     if (cb != null) {
-                        cb.done(null, "登录已失效，请到「设置」重新登录");
+                        String last = lastLoginError;
+                        String msg;
+                        if (isBannedNow(prefs.server())) {
+                            msg = lastLoginMessage();
+                        } else if (last != null && !last.isEmpty()) {
+                            msg = last + "，请到「设置」重新登录";
+                        } else {
+                            msg = "登录已失效，请到「设置」重新登录";
+                        }
+                        cb.done(null, msg);
                     }
                     return;
                 }
