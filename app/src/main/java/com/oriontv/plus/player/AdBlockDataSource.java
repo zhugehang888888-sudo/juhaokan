@@ -11,25 +11,23 @@ import androidx.media3.datasource.TransferListener;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 去广告数据源：读取 m3u8 时把 CUE-OUT ~ CUE-IN 之间的整段广告（含分片）删掉，
- * 而不是只删标记，避免出现「画面没了、声音还在」以及解码错乱卡死。
+ * 去广告数据源：读取 m3u8 时交给 {@link M3u8AdFilter} 过滤（对齐网页版默认规则，
+ * 并补充 CUE 整段剔除、断点包围的插播广告块识别）。
  * <p>
- * 说明：不删除 #EXT-X-DISCONTINUITY —— 它负责让解码器在码流切换处重建，
- * 删掉会导致视频轨停止更新但音频继续（表现为卡住或只剩声音）。
- * 没有成对 CUE 标记的列表原样透传，不做任何改动。
+ * 分片地址不再要求带 .m3u8 后缀：响应开头是 #EXTM3U 就按播放列表过滤，其余内容原样透传。
  */
 public final class AdBlockDataSource implements DataSource {
 
     public static final AtomicLong BYTES = new AtomicLong(0);
 
     private static final int MAX_PLAYLIST = 8 * 1024 * 1024;
+    private static final int SNIFF_BYTES = 16;
 
     private final DataSource upstream;
     private final boolean enabled;
@@ -37,6 +35,9 @@ public final class AdBlockDataSource implements DataSource {
     private byte[] filtered;
     private int offset;
     private boolean filtering;
+    /** 非播放列表地址嗅探时已经读出的前缀字节，后续 read 先吐它再继续读上游 */
+    private byte[] pending;
+    private int pendingOffset;
     private Uri currentUri;
     private java.util.Map<String, List<String>> currentHeaders = java.util.Collections.emptyMap();
 
@@ -68,19 +69,72 @@ public final class AdBlockDataSource implements DataSource {
     @Override
     public long open(DataSpec dataSpec) throws IOException {
         currentUri = dataSpec.uri;
-        String uri = dataSpec.uri.toString().toLowerCase(Locale.US);
-        boolean playlist = uri.contains(".m3u8") || uri.contains("m3u8?");
+        filtering = false;
+        filtered = null;
+        offset = 0;
+        pending = null;
+        pendingOffset = 0;
+
+        String uri = dataSpec.uri.toString();
+        String lowerUri = uri.toLowerCase(Locale.US);
         // 直播的阻塞式刷新（_HLS_msn/_HLS_part）由播放器按需长轮询，透传避免卡住
-        boolean blockingReload = uri.contains("_hls_msn") || uri.contains("_hls_part");
-        if (!enabled || !playlist || blockingReload) {
-            filtering = false;
-            filtered = null;
-            offset = 0;
+        boolean blockingReload = lowerUri.contains("_hls_msn") || lowerUri.contains("_hls_part");
+        if (!enabled || blockingReload) {
             long len = upstream.open(dataSpec);
             currentHeaders = upstream.getResponseHeaders();
             return len;
         }
 
+        if (looksLikePlaylist(lowerUri)) {
+            return openAndFilter(dataSpec);
+        }
+
+        // 地址里没有 .m3u8 时先探测开头是不是 #EXTM3U（兼容无后缀/跳转后的播放列表），不是就原样透传
+        long len = upstream.open(dataSpec);
+        currentHeaders = upstream.getResponseHeaders();
+        if (dataSpec.position != 0) {
+            return len;
+        }
+        byte[] peek = new byte[SNIFF_BYTES];
+        int peeked = 0;
+        while (peeked < SNIFF_BYTES) {
+            int n = upstream.read(peek, peeked, SNIFF_BYTES - peeked);
+            if (n == C.RESULT_END_OF_INPUT) {
+                break;
+            }
+            peeked += n;
+        }
+        if (peeked > 0 && startsWithExtM3u(peek, peeked)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(16 * 1024);
+            bos.write(peek, 0, peeked);
+            byte[] buf = new byte[8192];
+            int total = peeked;
+            int n;
+            while ((n = upstream.read(buf, 0, buf.length)) != C.RESULT_END_OF_INPUT) {
+                total += n;
+                if (total > MAX_PLAYLIST) {
+                    upstream.close();
+                    return upstream.open(dataSpec);
+                }
+                bos.write(buf, 0, n);
+            }
+            upstream.close();
+            byte[] bytes = filterPlaylist(new String(bos.toByteArray(), StandardCharsets.UTF_8))
+                    .getBytes(StandardCharsets.UTF_8);
+            filtered = bytes;
+            offset = 0;
+            filtering = true;
+            return bytes.length;
+        }
+        if (peeked > 0) {
+            pending = new byte[peeked];
+            System.arraycopy(peek, 0, pending, 0, peeked);
+            pendingOffset = 0;
+        }
+        return len;
+    }
+
+    private long openAndFilter(DataSpec dataSpec) throws IOException {
         DataSpec spec = dataSpec.buildUpon().setPosition(0).build();
         upstream.open(spec);
         currentHeaders = upstream.getResponseHeaders();
@@ -93,15 +147,11 @@ public final class AdBlockDataSource implements DataSource {
             if (total > MAX_PLAYLIST) {
                 // 异常大的列表不做处理，退回原样读取，避免占满内存
                 upstream.close();
-                filtering = false;
-                filtered = null;
-                offset = 0;
                 return upstream.open(dataSpec);
             }
             bos.write(buf, 0, n);
         }
         upstream.close();
-
         String text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
         String output = filterPlaylist(text);
         byte[] bytes = output.getBytes(StandardCharsets.UTF_8);
@@ -111,9 +161,45 @@ public final class AdBlockDataSource implements DataSource {
         return bytes.length;
     }
 
+    private String filterPlaylist(String text) {
+        String baseHost = null;
+        if (currentUri != null) {
+            baseHost = currentUri.getHost();
+        }
+        return M3u8AdFilter.filter(text, baseHost);
+    }
+
+    private static boolean looksLikePlaylist(String lowerUri) {
+        if (lowerUri.contains(".m3u8") || lowerUri.contains(".m3u?")) {
+            return true;
+        }
+        int q = lowerUri.indexOf('?');
+        String path = q >= 0 ? lowerUri.substring(0, q) : lowerUri;
+        return path.endsWith(".m3u");
+    }
+
+    private static boolean startsWithExtM3u(byte[] data, int len) {
+        int off = 0;
+        if (len >= 3 && (data[0] & 0xFF) == 0xEF && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) {
+            off = 3;
+        }
+        String head = new String(data, off, len - off, StandardCharsets.UTF_8).trim();
+        return head.startsWith("#EXTM3U");
+    }
+
     @Override
     public int read(byte[] buffer, int start, int length) throws IOException {
         if (!filtering) {
+            if (pending != null) {
+                if (pendingOffset < pending.length) {
+                    int count = Math.min(length, pending.length - pendingOffset);
+                    System.arraycopy(pending, pendingOffset, buffer, start, count);
+                    pendingOffset += count;
+                    BYTES.addAndGet(count);
+                    return count;
+                }
+                pending = null;
+            }
             int read = upstream.read(buffer, start, length);
             if (read > 0) {
                 BYTES.addAndGet(read);
@@ -144,59 +230,10 @@ public final class AdBlockDataSource implements DataSource {
     @Override
     public void close() throws IOException {
         upstream.close();
-    }
-
-    /**
-     * 与网页播放器（hls.js 自定义 loader）保持一致：删除所有 #EXT-X-DISCONTINUITY 行，
-     * 再删除「成对」的 CUE-OUT ~ CUE-IN 区间（含中间的 #EXTINF 与分片地址），
-     * 使广告的画面和声音一起消失。
-     */
-    private static String filterPlaylist(String src) {
-        if (src == null || src.isEmpty() || !src.contains("#EXTINF")) {
-            return src == null ? "" : src;
-        }
-        String[] lines = src.split("\n", -1);
-        List<int[]> ranges = new ArrayList<>();
-        int start = -1;
-        for (int i = 0; i < lines.length; i++) {
-            String t = lines[i].trim().toUpperCase(Locale.US);
-            if (t.startsWith("#EXT-X-CUE-OUT")) {
-                if (start < 0) {
-                    start = i;
-                }
-            } else if (t.startsWith("#EXT-X-CUE-IN")) {
-                if (start >= 0) {
-                    ranges.add(new int[]{start, i});
-                    start = -1;
-                }
-            }
-        }
-        boolean hasDisc = false;
-        for (String line : lines) {
-            if (line.trim().toUpperCase(Locale.US).startsWith("#EXT-X-DISCONTINUITY")) {
-                hasDisc = true;
-                break;
-            }
-        }
-        if (ranges.isEmpty() && !hasDisc) {
-            return src;
-        }
-        StringBuilder sb = new StringBuilder(src.length());
-        int ri = 0;
-        for (int i = 0; i < lines.length; i++) {
-            while (ri < ranges.size() && i > ranges.get(ri)[1]) {
-                ri++;
-            }
-            boolean drop = ri < ranges.size() && i >= ranges.get(ri)[0] && i <= ranges.get(ri)[1];
-            if (!drop && lines[i].trim().toUpperCase(Locale.US).startsWith("#EXT-X-DISCONTINUITY")) {
-                // 与网页版一致：去掉断点标记行，让播放器按连续时间轴解码
-                drop = true;
-            }
-            if (!drop) {
-                sb.append(lines[i]).append('\n');
-            }
-        }
-        String out = sb.toString();
-        return out.contains("#EXTINF") ? out : src;
+        pending = null;
+        pendingOffset = 0;
+        filtered = null;
+        offset = 0;
+        filtering = false;
     }
 }

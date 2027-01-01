@@ -42,6 +42,8 @@ public class DetailActivity extends Activity {
     public static final String EXTRA_YEAR = "extra_year";
     public static final String EXTRA_AUTOPLAY_INDEX = "extra_autoplay_index";
     public static final String EXTRA_PLAYTIME = "extra_playtime";
+    /** 从「回看」进入：优先使用记录里的节目源，源失效时直接提示，不静默换源 */
+    public static final String EXTRA_FROM_REPLAY = "extra_from_replay";
 
     private final Prefs prefs = App.get().prefs();
     private final Api api = App.get().api();
@@ -58,6 +60,7 @@ public class DetailActivity extends Activity {
     private final List<String> favKeys = new ArrayList<>();
     private boolean autoPlayDone = false;
     private boolean preferBest = false;
+    private boolean fromReplay = false;
 
     private int autoIndex = -1;
     private int autoTime = 0;
@@ -211,6 +214,7 @@ public class DetailActivity extends Activity {
 
         autoIndex = getIntent().getIntExtra(EXTRA_AUTOPLAY_INDEX, -1);
         autoTime = getIntent().getIntExtra(EXTRA_PLAYTIME, 0);
+        fromReplay = getIntent().getBooleanExtra(EXTRA_FROM_REPLAY, false);
 
         String source = getIntent().getStringExtra(EXTRA_SOURCE);
         String id = getIntent().getStringExtra(EXTRA_ID);
@@ -343,7 +347,11 @@ public class DetailActivity extends Activity {
                 }
                 if (err != null || data == null || data.episodes.isEmpty()) {
                     String title = getIntent().getStringExtra(EXTRA_TITLE);
-                    if (title != null && !title.isEmpty()) {
+                    if (fromReplay) {
+                        // 回看优先沿用上次的节目源：详情拿不到时用搜索再确认一次该源，
+                        // 确认失效就直接提示，不静默切到别的源
+                        resolveReplaySource(source, id, title, getIntent().getStringExtra(EXTRA_YEAR));
+                    } else if (title != null && !title.isEmpty()) {
                         searchSources(title, getIntent().getStringExtra(EXTRA_YEAR));
                     } else {
                         showStatus(err == null ? "没有可播放地址" : err);
@@ -357,6 +365,54 @@ public class DetailActivity extends Activity {
                 }
                 applyCurrent(data);
                 searchSources(title, data.year);
+            }
+        });
+    }
+
+    /**
+     * 回看记录里的源详情失败时的兜底：先用片名搜索一次，确认这个源是否还能取到该节目。
+     * 还能取到就继续沿用该源；确实取不到才提示「当前节目源已失效」。
+     */
+    private void resolveReplaySource(final String source, final String id, final String title, final String year) {
+        if (title == null || title.isEmpty()) {
+            showStatus("当前节目源已失效，暂时无法播放该节目，请返回重新搜索其他节目源");
+            return;
+        }
+        api.search(title, new Api.Cb<List<VideoItem>>() {
+            @Override
+            public void done(List<VideoItem> data, String err) {
+                if (destroyed || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (err != null && (err.startsWith("网络错误") || err.startsWith("连接失败"))) {
+                    showStatus("网络连接异常，请检查网络后重试");
+                    return;
+                }
+                VideoItem found = null;
+                if (err == null && data != null) {
+                    String wantTitle = norm(cleanQuery(title));
+                    for (VideoItem v : data) {
+                        if (v == null || !v.playable() || !source.equals(v.source)) {
+                            continue;
+                        }
+                        if (id.equals(v.id)) {
+                            found = v;
+                            break;
+                        }
+                        if (found == null && wantTitle.equals(norm(cleanQuery(v.title)))) {
+                            found = v;
+                        }
+                    }
+                }
+                if (found == null) {
+                    showStatus("当前节目源已失效，暂时无法播放该节目，请返回重新搜索其他节目源");
+                    return;
+                }
+                if (found.title == null || found.title.isEmpty()) {
+                    found.title = title;
+                }
+                applyCurrent(found);
+                searchSources(title, year);
             }
         });
     }

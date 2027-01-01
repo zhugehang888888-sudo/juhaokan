@@ -1446,6 +1446,9 @@ public class MainActivity extends Activity {
         }
         i.putExtra(DetailActivity.EXTRA_TITLE, item.title);
         i.putExtra(DetailActivity.EXTRA_YEAR, item.year);
+        if (tab == TAB_REPLAY) {
+            i.putExtra(DetailActivity.EXTRA_FROM_REPLAY, true);
+        }
         if (item.resume) {
             i.putExtra(DetailActivity.EXTRA_AUTOPLAY_INDEX, item.index);
             i.putExtra(DetailActivity.EXTRA_PLAYTIME, item.playTime);
