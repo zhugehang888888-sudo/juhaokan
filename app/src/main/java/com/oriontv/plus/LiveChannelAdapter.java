@@ -16,6 +16,9 @@ public class LiveChannelAdapter extends RecyclerView.Adapter<LiveChannelAdapter.
 
     public interface Listener {
         void onPlay(LiveChannel channel);
+
+        /** 遥控器方向键把焦点移到某个频道时触发（无需按 OK） */
+        void onFocus(LiveChannel channel);
     }
 
     private final List<LiveChannel> items = new ArrayList<>();
@@ -86,6 +89,14 @@ public class LiveChannelAdapter extends RecyclerView.Adapter<LiveChannelAdapter.
             public void onClick(View v) {
                 if (listener != null) {
                     listener.onPlay(c);
+                }
+            }
+        });
+        h.root.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus && listener != null) {
+                    listener.onFocus(c);
                 }
             }
         });

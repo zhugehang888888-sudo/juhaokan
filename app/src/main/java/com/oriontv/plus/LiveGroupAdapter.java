@@ -15,6 +15,9 @@ public class LiveGroupAdapter extends RecyclerView.Adapter<LiveGroupAdapter.VH> 
 
     public interface Listener {
         void onGroup(String group);
+
+        /** 遥控器方向键把焦点移到某个分组时触发（无需按 OK） */
+        void onGroupFocus(String group);
     }
 
     private final List<String> items = new ArrayList<>();
@@ -33,9 +36,24 @@ public class LiveGroupAdapter extends RecyclerView.Adapter<LiveGroupAdapter.VH> 
         notifyDataSetChanged();
     }
 
+    public List<String> items() {
+        return items;
+    }
+
     public void setSelected(String group) {
-        selected = group == null ? "" : group;
-        notifyDataSetChanged();
+        String next = group == null ? "" : group;
+        if (next.equals(selected)) {
+            return;
+        }
+        int oldPos = items.indexOf(selected);
+        int newPos = items.indexOf(next);
+        selected = next;
+        if (oldPos >= 0) {
+            notifyItemChanged(oldPos);
+        }
+        if (newPos >= 0 && newPos != oldPos) {
+            notifyItemChanged(newPos);
+        }
     }
 
     @NonNull
@@ -56,6 +74,14 @@ public class LiveGroupAdapter extends RecyclerView.Adapter<LiveGroupAdapter.VH> 
             public void onClick(View v) {
                 if (listener != null) {
                     listener.onGroup(group);
+                }
+            }
+        });
+        h.name.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus && listener != null) {
+                    listener.onGroupFocus(group);
                 }
             }
         });

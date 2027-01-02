@@ -147,6 +147,10 @@ public class LiveActivity extends Activity {
     private final Runnable autoHide = new Runnable() {
         @Override
         public void run() {
+            // 弹出选择框、跳转设置等导致窗口失焦时先不收起，回到页面后重新计时
+            if (!hasWindowFocus()) {
+                return;
+            }
             hideAll();
         }
     };
@@ -347,7 +351,19 @@ public class LiveActivity extends Activity {
         groupAdapter = new LiveGroupAdapter(new LiveGroupAdapter.Listener() {
             @Override
             public void onGroup(String group) {
-                selectGroup(group, false);
+                if (group.equals(currentGroup)) {
+                    focusPlayingChannel();
+                } else {
+                    selectGroup(group, true, true);
+                }
+            }
+
+            @Override
+            public void onGroupFocus(String group) {
+                // 方向键移到分组上就立即加载该分组并切到第一个频道，不需要按 OK
+                if (!group.equals(currentGroup)) {
+                    selectGroup(group, true, false);
+                }
             }
         });
         groupList.setLayoutManager(new LinearLayoutManager(this));
@@ -357,6 +373,14 @@ public class LiveActivity extends Activity {
             @Override
             public void onPlay(LiveChannel channel) {
                 playChannel(channel.number - 1);
+            }
+
+            @Override
+            public void onFocus(LiveChannel channel) {
+                // 方向键移到频道上就立即换台，不需要按 OK；焦点本身已在目标项上，不再跳焦点
+                if (channel.number != playingNumber) {
+                    playChannel(channel.number - 1, false, false);
+                }
             }
         });
         channelList.setLayoutManager(new LinearLayoutManager(this));
@@ -705,6 +729,10 @@ public class LiveActivity extends Activity {
     }
 
     private void selectGroup(String group, boolean playFirst) {
+        selectGroup(group, playFirst, true);
+    }
+
+    private void selectGroup(String group, boolean playFirst, boolean moveFocus) {
         if (!groups.containsKey(group)) {
             return;
         }
@@ -716,9 +744,11 @@ public class LiveActivity extends Activity {
         groupTitle.setText(group);
         groupCount.setText(list == null ? "" : list.size() + " 个频道");
         if (playFirst && list != null && !list.isEmpty()) {
-            playChannel(list.get(0).number - 1);
+            playChannel(list.get(0).number - 1, false, moveFocus);
         }
-        focusPlayingChannel();
+        if (moveFocus) {
+            focusPlayingChannel();
+        }
         resetAutoHide();
     }
 
@@ -745,10 +775,14 @@ public class LiveActivity extends Activity {
     /* ------------------------------------------------------------------ */
 
     private void playChannel(int index) {
-        playChannel(index, false);
+        playChannel(index, false, true);
     }
 
     private void playChannel(int index, boolean autoAdvance) {
+        playChannel(index, autoAdvance, true);
+    }
+
+    private void playChannel(int index, boolean autoAdvance, boolean moveFocus) {
         if (index < 0 || index >= all.size()) {
             Ui.toast(this, "没有这个频道");
             return;
@@ -760,6 +794,11 @@ public class LiveActivity extends Activity {
         }
         LiveChannel c = all.get(index);
         playingNumber = c.number;
+        // 数字键/频道加减跨分类换台时，面板同步切到频道所在分类
+        String g = groupOf(c);
+        if (!g.equals(currentGroup)) {
+            selectGroup(g, false, false);
+        }
         playCurrentSource();
         prefs.setLiveLastIndex(c.number);
 
@@ -769,11 +808,60 @@ public class LiveActivity extends Activity {
         channelAdapter.setPlaying(c.number);
         chromeVisible = true;
         updateChrome();
+        // 换台时只在右上角显示频道数字（不显示「CH xx 频道名」）
+        showSwitchNumber(c.number, 1400);
         // 换台后列表重绑可能丢焦点，面板开着时把焦点拉回当前频道，保证遥控器还能继续换台
-        if (panelVisible) {
+        if (panelVisible && moveFocus) {
             focusPlayingChannel();
         }
         resetAutoHide();
+    }
+
+    /** 换台数字提示：只显示数字，透明无底框，显示在右上角标记位置，期间隐藏右上角时钟卡片 */
+    private void showSwitchNumber(int number, long durationMs) {
+        handler.removeCallbacks(hideSwitchNumber);
+        numberHint.setText(String.valueOf(number));
+        positionNumberHint();
+        numberHint.setVisibility(View.VISIBLE);
+        channelBadge.setVisibility(View.GONE);
+        handler.postDelayed(hideSwitchNumber, durationMs);
+    }
+
+    /** 换台数字按屏幕比例定位在右上角（约 89.5% 宽、17.8% 高处居中），适配不同分辨率 */
+    private void positionNumberHint() {
+        View root = findViewById(R.id.liveRoot);
+        int w = root != null ? root.getWidth() : 0;
+        int h = root != null ? root.getHeight() : 0;
+        if (w <= 0 || h <= 0) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            w = dm.widthPixels;
+            h = dm.heightPixels;
+        }
+        numberHint.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int tw = numberHint.getMeasuredWidth();
+        int th = numberHint.getMeasuredHeight();
+        if (!(numberHint.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams)) {
+            return;
+        }
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams) numberHint.getLayoutParams();
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+        lp.leftMargin = Math.max(0, (int) (w * 0.895f) - tw / 2);
+        lp.topMargin = Math.max(0, (int) (h * 0.178f) - th / 2);
+        numberHint.setLayoutParams(lp);
+    }
+
+    private final Runnable hideSwitchNumber = new Runnable() {
+        @Override
+        public void run() {
+            numberHint.setVisibility(View.GONE);
+            updateChrome();
+        }
+    };
+
+    private static String groupOf(LiveChannel c) {
+        return c.group == null || c.group.trim().isEmpty() ? "未分组" : c.group.trim();
     }
 
     private LiveChannel currentChannel() {
@@ -972,23 +1060,6 @@ public class LiveActivity extends Activity {
             idx = 0;
         }
         playChannel(idx);
-        showChannelTip(all.get(idx));
-    }
-
-    private void showChannelTip(LiveChannel c) {
-        numberHint.setText("CH " + c.number + "  " + c.name);
-        numberHint.setVisibility(View.VISIBLE);
-        handler.removeCallbacks(commitDigits);
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (digits.length() == 0) {
-                    numberHint.setVisibility(View.GONE);
-                }
-            }
-        }, 1600);
-        focusPlayingChannel();
-        resetAutoHide();
     }
 
     /* ------------------------------------------------------------------ */
@@ -1165,23 +1236,12 @@ public class LiveActivity extends Activity {
         digits.setLength(0);
         if (n >= 1 && n <= all.size()) {
             playChannel(n - 1);
-            numberHint.setText("CH " + n + "  " + all.get(n - 1).name);
-            handler.postDelayed(hideNumberHint, 1200);
             focusPlayingChannel();
         } else {
-            numberHint.setText(n <= 0 ? "请输入频道号" : "没有 " + n + " 频道");
-            handler.postDelayed(hideNumberHint, 1200);
+            showSwitchNumber(n, 900);
+            Ui.toast(this, n <= 0 ? "请输入频道号" : "没有 " + n + " 频道");
         }
     }
-
-    private final Runnable hideNumberHint = new Runnable() {
-        @Override
-        public void run() {
-            if (digits.length() == 0) {
-                numberHint.setVisibility(View.GONE);
-            }
-        }
-    };
 
     /* ------------------------------------------------------------------ */
     /* 面板 / 自动隐藏                                                      */
@@ -1212,6 +1272,8 @@ public class LiveActivity extends Activity {
         panelVisible = false;
         chromeVisible = false;
         panel.setVisibility(View.GONE);
+        numberHint.setVisibility(View.GONE);
+        handler.removeCallbacks(hideSwitchNumber);
         updateChrome();
         handler.removeCallbacks(autoHide);
         View root = findViewById(R.id.liveRoot);
@@ -1222,10 +1284,7 @@ public class LiveActivity extends Activity {
 
     private void resetAutoHide() {
         handler.removeCallbacks(autoHide);
-        // 焦点停在下方工具栏时不自动收起
-        if (focusInBottomBar()) {
-            return;
-        }
+        // 面板、底栏、节目号任一显示时都重新计时，5 秒无操作统一收起（焦点停在底栏也一样）
         if (panelVisible || chromeVisible) {
             handler.postDelayed(autoHide, AUTO_HIDE_MS);
         }
@@ -1255,6 +1314,7 @@ public class LiveActivity extends Activity {
         if (btn != null) {
             btn.requestFocus();
         }
+        resetAutoHide();
     }
 
     /** 各品牌电视、机顶盒、移动联通电信广电遥控器的「菜单」键 */
@@ -1280,22 +1340,26 @@ public class LiveActivity extends Activity {
         handler.removeCallbacks(autoHide);
     }
 
-    private void focusPlayingChannel() {
+    /** 把焦点定位到当前分类的最后一个频道（从底部菜单栏按上键回来时使用） */
+    private void focusLastChannel() {
+        if (!panelVisible || channelAdapter == null) {
+            return;
+        }
+        List<LiveChannel> items = channelAdapter.items();
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        focusChannelAt(items.size() - 1);
+    }
+
+    private void focusChannelAt(final int target) {
         if (!panelVisible || channelAdapter == null) {
             return;
         }
         final List<LiveChannel> items = channelAdapter.items();
-        int pos = -1;
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).number == playingNumber) {
-                pos = i;
-                break;
-            }
+        if (items == null || target < 0 || target >= items.size()) {
+            return;
         }
-        if (pos < 0) {
-            pos = 0;
-        }
-        final int target = pos;
         channelList.post(new Runnable() {
             @Override
             public void run() {
@@ -1307,12 +1371,173 @@ public class LiveActivity extends Activity {
                         if (vh != null) {
                             vh.itemView.requestFocus();
                         } else if (channelList.getChildCount() > 0) {
-                            channelList.getChildAt(0).requestFocus();
+                            int idx = Math.max(0, Math.min(channelList.getChildCount() - 1, target));
+                            channelList.getChildAt(idx).requestFocus();
                         }
                     }
                 });
             }
         });
+    }
+
+    private void focusGroupAt(final int target) {
+        if (groupList == null || groupAdapter == null) {
+            return;
+        }
+        final List<String> keys = groupAdapter.items();
+        if (keys == null || target < 0 || target >= keys.size()) {
+            return;
+        }
+        groupList.post(new Runnable() {
+            @Override
+            public void run() {
+                groupList.scrollToPosition(target);
+                groupList.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        RecyclerView.ViewHolder vh = groupList.findViewHolderForAdapterPosition(target);
+                        if (vh != null) {
+                            vh.itemView.requestFocus();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void focusGroup(String group) {
+        if (groupAdapter == null) {
+            return;
+        }
+        int pos = groupAdapter.items().indexOf(group);
+        if (pos >= 0) {
+            focusGroupAt(pos);
+        }
+    }
+
+    private void focusPlayingChannel() {
+        if (!panelVisible || channelAdapter == null) {
+            return;
+        }
+        List<LiveChannel> items = channelAdapter.items();
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        int pos = -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).number == playingNumber) {
+                pos = i;
+                break;
+            }
+        }
+        if (pos < 0) {
+            pos = 0;
+        }
+        focusChannelAt(pos);
+    }
+
+    private static boolean isDescendant(View child, View parent) {
+        View v = child;
+        while (v != null) {
+            if (v == parent) {
+                return true;
+            }
+            android.view.ViewParent p = v.getParent();
+            v = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
+    private static int positionInList(RecyclerView list, View focused) {
+        View v = focused;
+        while (v != null && v.getParent() != list) {
+            android.view.ViewParent p = v.getParent();
+            v = p instanceof View ? (View) p : null;
+        }
+        return v == null ? -1 : list.getChildAdapterPosition(v);
+    }
+
+    /** 面板内上下键：分组栏实时切分类并播放首频道；频道栏实时换台，全程不需要按 OK */
+    private boolean handlePanelVertical(int dir) {
+        View f = getCurrentFocus();
+        if (f == null) {
+            return false;
+        }
+        if (isDescendant(f, groupList)) {
+            List<String> keys = groupAdapter.items();
+            if (keys == null || keys.isEmpty()) {
+                return true;
+            }
+            int pos = positionInList(groupList, f);
+            if (pos < 0) {
+                pos = keys.indexOf(currentGroup);
+            }
+            int next = pos + dir;
+            if (next < 0) {
+                return true;
+            }
+            if (next >= keys.size()) {
+                // 分组到底继续按下键：跳到下方菜单栏
+                focusBottomBar();
+                return true;
+            }
+            String group = keys.get(next);
+            selectGroup(group, true, false);
+            focusGroupAt(next);
+            return true;
+        }
+        if (isDescendant(f, channelList)) {
+            List<LiveChannel> items = channelAdapter.items();
+            if (items == null || items.isEmpty()) {
+                return true;
+            }
+            int pos = positionInList(channelList, f);
+            if (pos < 0) {
+                pos = 0;
+                for (int i = 0; i < items.size(); i++) {
+                    if (items.get(i).number == playingNumber) {
+                        pos = i;
+                        break;
+                    }
+                }
+            }
+            int next = pos + dir;
+            if (next < 0) {
+                return true;
+            }
+            if (next >= items.size()) {
+                // 频道到底继续按下键：跳到下方菜单栏
+                focusBottomBar();
+                return true;
+            }
+            LiveChannel c = items.get(next);
+            if (c.number != playingNumber) {
+                playChannel(c.number - 1, false, false);
+            }
+            focusChannelAt(next);
+            return true;
+        }
+        return false;
+    }
+
+    /** 面板内左右键：频道栏 ←→ 分组栏之间移动焦点 */
+    private boolean handlePanelHorizontal(int dir) {
+        View f = getCurrentFocus();
+        if (dir < 0) {
+            if (f != null && isDescendant(f, groupList)) {
+                return true;
+            }
+            focusGroup(currentGroup);
+            return true;
+        } else {
+            if (f != null && isDescendant(f, channelList)) {
+                // 频道栏按右键：跳到下方菜单栏
+                focusBottomBar();
+                return true;
+            }
+            focusPlayingChannel();
+            return true;
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -1377,9 +1602,12 @@ public class LiveActivity extends Activity {
                 digits.setLength(0);
             }
             digits.append(digitOf(keyCode));
-            numberHint.setText("切换频道  " + digits);
-            numberHint.setVisibility(View.VISIBLE);
             handler.removeCallbacks(commitDigits);
+            handler.removeCallbacks(hideSwitchNumber);
+            numberHint.setText(digits.toString());
+            positionNumberHint();
+            numberHint.setVisibility(View.VISIBLE);
+            channelBadge.setVisibility(View.GONE);
             handler.postDelayed(commitDigits, 1500);
             resetAutoHide();
             return true;
@@ -1413,21 +1641,62 @@ public class LiveActivity extends Activity {
                 return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (focusInBottomBar()) {
-                    showPanel(true, true);
+                    // 从下方菜单栏按上键：回到当前分类的最后一个节目，而不是第一个
+                    showPanel(true, false);
+                    focusLastChannel();
                     return true;
                 }
                 if (!panelVisible) {
                     showPanel(true, true);
                     return true;
                 }
+                if (handlePanelVertical(-1)) {
+                    resetAutoHide();
+                    return true;
+                }
                 resetAutoHide();
                 return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                // 焦点在底部工具栏时保留方向键给按钮切换焦点
-                if (!panelVisible && !focusInBottomBar()) {
+                if (focusInBottomBar()) {
+                    resetAutoHide();
+                    return super.onKeyDown(keyCode, event);
+                }
+                if (!panelVisible) {
                     showPanel(true, true);
+                    return true;
+                }
+                if (handlePanelVertical(1)) {
+                    resetAutoHide();
+                    return true;
+                }
+                resetAutoHide();
+                return super.onKeyDown(keyCode, event);
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (focusInBottomBar()) {
+                    resetAutoHide();
+                    return super.onKeyDown(keyCode, event);
+                }
+                if (!panelVisible) {
+                    showPanel(true, true);
+                    return true;
+                }
+                if (handlePanelHorizontal(-1)) {
+                    resetAutoHide();
+                    return true;
+                }
+                resetAutoHide();
+                return super.onKeyDown(keyCode, event);
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (focusInBottomBar()) {
+                    resetAutoHide();
+                    return super.onKeyDown(keyCode, event);
+                }
+                if (!panelVisible) {
+                    showPanel(true, true);
+                    return true;
+                }
+                if (handlePanelHorizontal(1)) {
+                    resetAutoHide();
                     return true;
                 }
                 resetAutoHide();
@@ -1454,13 +1723,32 @@ public class LiveActivity extends Activity {
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (isNavKey(event.getKeyCode())) {
+        int kc = event.getKeyCode();
+        if (isNavKey(kc)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 navDownHandled = false;
                 if (!panelVisible && !chromeVisible) {
                     navDownHandled = true;
                     showPanel(true, true);
                     return true;
+                }
+                // 面板展开时，方向键在 Activity 层直接接管：
+                // 分组/频道实时切换，不依赖列表控件自身的焦点搜索（跨列表时容易失效）
+                if (panelVisible && isDirKey(kc) && !focusInBottomBar()) {
+                    boolean handled;
+                    if (kc == KeyEvent.KEYCODE_DPAD_UP) {
+                        handled = handlePanelVertical(-1);
+                    } else if (kc == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        handled = handlePanelVertical(1);
+                    } else if (kc == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        handled = handlePanelHorizontal(-1);
+                    } else {
+                        handled = handlePanelHorizontal(1);
+                    }
+                    if (handled) {
+                        resetAutoHide();
+                        return true;
+                    }
                 }
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
                 // 触摸模式下第一次按键的 DOWN 会被系统吃掉（用于退出 touch mode），
@@ -1471,9 +1759,17 @@ public class LiveActivity extends Activity {
                     showPanel(true, true);
                     return true;
                 }
+                if (panelVisible && isDirKey(kc) && !focusInBottomBar()) {
+                    return true;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private static boolean isDirKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
     }
 
     /** 能呼出频道面板的按键：OK/回车 + 四个方向键 */
@@ -1537,6 +1833,14 @@ public class LiveActivity extends Activity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            resetAutoHide();
+        }
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
         handler.removeCallbacks(clockTick);
@@ -1554,6 +1858,7 @@ public class LiveActivity extends Activity {
     protected void onStop() {
         super.onStop();
         handler.removeCallbacks(clockTick);
+        handler.removeCallbacks(autoHide);
         cancelPlayTimeout();
         if (player != null) {
             player.setPlayWhenReady(false);
