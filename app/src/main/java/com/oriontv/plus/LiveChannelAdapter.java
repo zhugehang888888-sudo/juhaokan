@@ -95,7 +95,8 @@ public class LiveChannelAdapter extends RecyclerView.Adapter<LiveChannelAdapter.
         h.root.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                if (hasFocus && listener != null) {
+                // 触屏模式下滚动列表引起的焦点变化不自动换台，只有遥控器/方向键操作才触发
+                if (hasFocus && !v.isInTouchMode() && listener != null) {
                     listener.onFocus(c);
                 }
             }

@@ -128,6 +128,24 @@ public class LiveActivity extends Activity {
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("MM/dd EEEE", Locale.CHINA);
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss", Locale.CHINA);
 
+    /** 焦点移到分组/频道后延后执行的分组切换或换台，避免在列表布局/滚动中刷新数据 */
+    private String pendingFocusGroup = null;
+    private LiveChannel pendingFocusChannel = null;
+    private final Runnable applyPendingFocus = new Runnable() {
+        @Override
+        public void run() {
+            String g = pendingFocusGroup;
+            LiveChannel c = pendingFocusChannel;
+            pendingFocusGroup = null;
+            pendingFocusChannel = null;
+            if (g != null && !g.equals(currentGroup)) {
+                selectGroup(g, true, false);
+            } else if (c != null && c.number != playingNumber) {
+                playChannel(c.number - 1, false, false);
+            }
+        }
+    };
+
     private final Runnable clockTick = new Runnable() {
         @Override
         public void run() {
@@ -360,9 +378,13 @@ public class LiveActivity extends Activity {
 
             @Override
             public void onGroupFocus(String group) {
-                // 方向键移到分组上就立即加载该分组并切到第一个频道，不需要按 OK
+                // 方向键移到分组上就立即加载该分组并切到第一个频道，不需要按 OK；
+                // 焦点变化可能发生在列表回收/滚动过程中，延后到下一帧执行，避免布局中刷新列表闪退
                 if (!group.equals(currentGroup)) {
-                    selectGroup(group, true, false);
+                    pendingFocusGroup = group;
+                    pendingFocusChannel = null;
+                    handler.removeCallbacks(applyPendingFocus);
+                    handler.post(applyPendingFocus);
                 }
             }
         });
@@ -379,7 +401,10 @@ public class LiveActivity extends Activity {
             public void onFocus(LiveChannel channel) {
                 // 方向键移到频道上就立即换台，不需要按 OK；焦点本身已在目标项上，不再跳焦点
                 if (channel.number != playingNumber) {
-                    playChannel(channel.number - 1, false, false);
+                    pendingFocusChannel = channel;
+                    pendingFocusGroup = null;
+                    handler.removeCallbacks(applyPendingFocus);
+                    handler.post(applyPendingFocus);
                 }
             }
         });
@@ -732,14 +757,29 @@ public class LiveActivity extends Activity {
         selectGroup(group, playFirst, true);
     }
 
-    private void selectGroup(String group, boolean playFirst, boolean moveFocus) {
+    private void selectGroup(final String group, final boolean playFirst, final boolean moveFocus) {
         if (!groups.containsKey(group)) {
+            return;
+        }
+        // 列表正在布局/滚动时不能刷新数据（notifyDataSetChanged 会抛 IllegalStateException），延后到下一帧
+        if (channelList != null && (channelList.isComputingLayout()
+                || (groupList != null && groupList.isComputingLayout()))) {
+            channelList.post(new Runnable() {
+                @Override
+                public void run() {
+                    selectGroup(group, playFirst, moveFocus);
+                }
+            });
             return;
         }
         currentGroup = group;
         groupAdapter.setSelected(group);
         List<LiveChannel> list = groups.get(group);
         channelAdapter.setItems(list);
+        if (playFirst && channelList != null) {
+            // 切分组后频道列表回到顶部，首频道与当前播放保持一致
+            channelList.scrollToPosition(0);
+        }
         channelAdapter.setPlaying(playingNumber);
         groupTitle.setText(group);
         groupCount.setText(list == null ? "" : list.size() + " 个频道");
