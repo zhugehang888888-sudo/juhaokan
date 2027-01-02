@@ -24,6 +24,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
@@ -131,6 +132,8 @@ public class LiveActivity extends Activity {
     /** 焦点移到分组/频道后延后执行的分组切换或换台，避免在列表布局/滚动中刷新数据 */
     private String pendingFocusGroup = null;
     private LiveChannel pendingFocusChannel = null;
+    /** 方向键直接驱动切换时，短暂忽略焦点变化回调，避免列表重绑瞬间的旧焦点事件重复起播 */
+    private long suppressFocusUntil = 0;
     private final Runnable applyPendingFocus = new Runnable() {
         @Override
         public void run() {
@@ -139,9 +142,25 @@ public class LiveActivity extends Activity {
             pendingFocusGroup = null;
             pendingFocusChannel = null;
             if (g != null && !g.equals(currentGroup)) {
-                selectGroup(g, true, false);
+                // 延后执行时确认焦点仍停在该分组上，避免列表重绑瞬间的旧焦点事件误触发
+                View f = getCurrentFocus();
+                if (f != null && isDescendant(f, groupList)) {
+                    int pos = positionInList(groupList, f);
+                    List<String> gi = groupAdapter.items();
+                    if (pos >= 0 && pos < gi.size() && gi.get(pos).equals(g)) {
+                        selectGroup(g, true, false);
+                    }
+                }
             } else if (c != null && c.number != playingNumber) {
-                playChannel(c.number - 1, false, false);
+                // 同样确认焦点仍停在该频道上，避免旧焦点事件导致连续重复起播
+                View f = getCurrentFocus();
+                if (f != null && isDescendant(f, channelList)) {
+                    int pos = positionInList(channelList, f);
+                    List<LiveChannel> ci = channelAdapter.items();
+                    if (pos >= 0 && pos < ci.size() && ci.get(pos).number == c.number) {
+                        playChannel(c.number - 1, false, false);
+                    }
+                }
             }
         }
     };
@@ -292,8 +311,14 @@ public class LiveActivity extends Activity {
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
                 .setEnableDecoderFallback(true)
                 .setMediaCodecSelector(codecSelector(prefs.liveDecode()));
+        // 直播首帧加速：缓冲到 0.8 秒即可起播（默认要等 2.5 秒），卡顿重缓冲门槛也降为 1.5 秒；
+        // 总缓冲仍保留 15~30 秒，保证直播播放稳定
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 30000, 800, 1500)
+                .build();
         player = new ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http))
+                .setLoadControl(loadControl)
                 .build();
         playerView.setPlayer(player);
         playerView.setUseController(false);
@@ -380,6 +405,9 @@ public class LiveActivity extends Activity {
             public void onGroupFocus(String group) {
                 // 方向键移到分组上就立即加载该分组并切到第一个频道，不需要按 OK；
                 // 焦点变化可能发生在列表回收/滚动过程中，延后到下一帧执行，避免布局中刷新列表闪退
+                if (android.os.SystemClock.uptimeMillis() < suppressFocusUntil) {
+                    return;
+                }
                 if (!group.equals(currentGroup)) {
                     pendingFocusGroup = group;
                     pendingFocusChannel = null;
@@ -400,6 +428,9 @@ public class LiveActivity extends Activity {
             @Override
             public void onFocus(LiveChannel channel) {
                 // 方向键移到频道上就立即换台，不需要按 OK；焦点本身已在目标项上，不再跳焦点
+                if (android.os.SystemClock.uptimeMillis() < suppressFocusUntil) {
+                    return;
+                }
                 if (channel.number != playingNumber) {
                     pendingFocusChannel = channel;
                     pendingFocusGroup = null;
@@ -575,17 +606,25 @@ public class LiveActivity extends Activity {
         return true;
     }
 
+    private boolean channelsLoading = false;
+
     private void loadChannels() {
         List<LiveSource> sources = LiveSource.list(prefs);
         sourcesSig = prefs.liveSources();
         serverSig = prefs.activeServerId();
         // 服务端后台配置了直播源时自动同步过来，和自己添加的源一起展示
         if (prefs.livePush()) {
+            // onCreate 与 onResume 可能连续触发加载，正在拉取时直接复用，避免重复请求与重复起播
+            if (channelsLoading) {
+                return;
+            }
+            channelsLoading = true;
             loading.setVisibility(View.VISIBLE);
             empty.setVisibility(View.GONE);
             App.get().api().liveSources(new Api.Cb<List<LiveSource>>() {
                 @Override
                 public void done(List<LiveSource> data, String err) {
+                    channelsLoading = false;
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
@@ -1522,6 +1561,7 @@ public class LiveActivity extends Activity {
                 return true;
             }
             String group = keys.get(next);
+            suppressFocusUntil = android.os.SystemClock.uptimeMillis() + 200;
             selectGroup(group, true, false);
             focusGroupAt(next);
             return true;
@@ -1551,6 +1591,7 @@ public class LiveActivity extends Activity {
                 return true;
             }
             LiveChannel c = items.get(next);
+            suppressFocusUntil = android.os.SystemClock.uptimeMillis() + 200;
             if (c.number != playingNumber) {
                 playChannel(c.number - 1, false, false);
             }
